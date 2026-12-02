@@ -404,6 +404,42 @@ async def get_allclubeventsthismonth(periodno: int, db: AsyncSession):
     })
     return [dict(row._mapping) for row in result.fetchall()]
 
+async def get_clubeventsthismonth(clubno: int, periodno: int, db: AsyncSession):
+    now = datetime.now()
+    start_date = datetime(now.year, now.month, 1).strftime('%Y-%m-%d 00:00:00')
+    last_day = calendar.monthrange(now.year, now.month)[1]
+    end_date = datetime(now.year, now.month, last_day).strftime('%Y-%m-%d 23:59:59')
+    query = text("""
+                 SELECT a.eventNo,
+                        a.periodNo,
+                        a.eventTitle,
+                        a.eventTitleEng,
+                        a.eventType,
+                        a.eventFrom,
+                        a.eventTo,
+                        a.clubNo,
+                        a.eventCost,
+                        a.sortNo,
+                        b.clubName,
+                        a.locationNo
+                 FROM yk_event a
+                          left join yk_club b on a.clubNo = b.clubNo
+                 WHERE a.attrib = :xapp
+                   AND a.periodNo = :periodno
+                   AND a.clubNo = :clubno
+                   AND a.eventFrom >= :start_date
+                   AND a.eventFrom <= :end_date
+                 ORDER BY a.eventFrom
+                 """)
+    result = await db.execute(query, {
+        "xapp": "1000010000",
+        "periodno": periodno,
+        "clubno": clubno,
+        "start_date": start_date,
+        "end_date": end_date
+    })
+    return [dict(row._mapping) for row in result.fetchall()]
+
 
 async def get_disteventsperiod(periodno: int, db: AsyncSession):
     query = text("""

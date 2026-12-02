@@ -72,21 +72,25 @@
                                     <div class="card-body">
                                         <h5 class="card-title text-center">지구행사일정</h5>
                                         <ul class="list-group list-group-flush">
+                                            {% for event in devents %}
                                             <li class="list-group-item d-flex justify-content-between">
-                                                <span>지구 임원회의</span>
-                                                <span class="text-muted">2026-02-05</span>
+                                                <span>{{ event.eventTitle }}</span>
+                                                {% set from_date = event.eventFrom | string %}
+                                                {% set to_date = event.eventTo | string %}
+                                                <span class="text-muted">
+                                                    {% if not event.eventTo or from_date[:10] == to_date[:10] %}
+                                                        {{ from_date[:10] }}
+                                                    {% else %}
+                                                        {{ from_date[:10] }} ~ {{ to_date[:10] }}
+                                                    {% endif %}
+                                                </span>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between">
-                                                <span>신입회원 연수</span>
-                                                <span class="text-muted">2026-02-12</span>
-                                            </li>
-                                            <li class="list-group-item d-flex justify-content-between">
-                                                <span>대만 자매지구 방문</span>
-                                                <span class="text-muted">2026-02-25~ 2026-03-01</span>
-                                            </li>
+                                            {% else %}
+                                            <li class="list-group-item text-center text-muted">이번 달 예정된 지구 행사가 없습니다.</li>
+                                            {% endfor %}
                                         </ul>
                                         <div class="text-center mt-3">
-                                            <a href="#" class="btn btn-sm btn-primary">전체 일정 보기</a>
+                                            <a href="/events/district" class="btn btn-sm btn-primary">전체 일정 보기</a>
                                         </div>
                                     </div>
                                 </div>
@@ -98,17 +102,25 @@
                                     <div class="card-body">
                                         <h5 class="card-title text-center">클럽행사일정</h5>
                                         <ul class="list-group list-group-flush">
+                                            {% for event in cevents %}
                                             <li class="list-group-item d-flex justify-content-between">
-                                                <span>정기 월례회</span>
-                                                <span class="text-muted">2026-02-22</span>
+                                                <span>{{ event.eventTitle }}</span>
+                                                {% set from_date = event.eventFrom | string %}
+                                                {% set to_date = event.eventTo | string %}
+                                                <span class="text-muted">
+                                                    {% if not event.eventTo or from_date[:10] == to_date[:10] %}
+                                                        {{ from_date[:10] }}
+                                                    {% else %}
+                                                        {{ from_date[:10] }} ~ {{ to_date[:10] }}
+                                                    {% endif %}
+                                                </span>
                                             </li>
-                                            <li class="list-group-item d-flex justify-content-between">
-                                                <span>정기 이사회</span>
-                                                <span class="text-muted">2026-02-22</span>
-                                            </li>
+                                            {% else %}
+                                            <li class="list-group-item text-center text-muted">이번 달 예정된 클럽 행사가 없습니다.</li>
+                                            {% endfor %}
                                         </ul>
                                         <div class="text-center mt-3">
-                                            <a href="#" class="btn btn-sm btn-primary">클럽 일정 목록</a>
+                                            <a href="/events/club" class="btn btn-sm btn-primary">클럽 일정 목록</a>
                                         </div>
                                     </div>
                                 </div>

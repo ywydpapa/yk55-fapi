@@ -392,6 +392,8 @@ async def success_page(request: Request, db: AsyncSession = Depends(get_db)):
     if user_Role == 'CUSER':
         clubmember = await get_clubmember(user_clubno, db)
         member_count = sum(1 for m in clubmember if m.get("memberStatus") == "ACTIV")
+        devent = await get_disteventsthismonth(db)
+        cevent = await get_clubeventsthismonth(user_clubno, int(current_period), db)
     else:
         member_count = await get_distmember(db)
         club_count = await get_clubcount(db)
@@ -420,10 +422,28 @@ async def main_page(request: Request, db: AsyncSession = Depends(get_db)):
     user_clubno = request.session.get("user_Clubno")
     if not user_No:
         return RedirectResponse(url="/")
-    clubmember = await get_clubmember(user_clubno, db)
-    member_count = sum(1 for m in clubmember if m.get("memberStatus") == "ACTIV")
+    if user_Role == "CUSER":
+        clubmember = await get_clubmember(user_clubno, db)
+        member_count = sum(1 for m in clubmember if m.get("memberStatus") == "ACTIV")
+        devent = await get_disteventsthismonth(db)
+        cevent = await get_clubeventsthismonth(user_clubno, int(current_period), db)
+    else:
+        member_count = await get_distmember(db)
+        devent = await get_disteventsthismonth(db)
+        cevent = await get_allclubeventsthismonth(int(current_period), db)
     template_name = "main/indexc.html" if user_Role == "CUSER" else "main/index.html"
-    return templates.TemplateResponse(template_name, {"request": request, "session": dict(request.session), "message": "", "membercnt": member_count})
+    return templates.TemplateResponse(
+        template_name,
+        {
+            "request": request,
+            "session": dict(request.session),
+            "message": "",
+            "membercnt": member_count,
+            "devents": devent,
+            "cevents": cevent,
+            "cperiod": current_period,
+        },
+    )
 
 
 @app.post("/changeuserpass")
@@ -637,6 +657,30 @@ async def updatedstaff(request: Request, db: AsyncSession = Depends(get_db), use
 # ==========================================
 # 5. 이벤트(행사) 라우터
 # ==========================================
+@app.get("/events")
+async def events_home(request: Request):
+    if not request.session.get("user_No"):
+        return RedirectResponse(url="/", status_code=303)
+    target = "/events/club" if request.session.get("user_Role") == "CUSER" else "/events/district"
+    return RedirectResponse(url=target, status_code=303)
+
+@app.get("/events/district")
+async def district_events_home(request: Request):
+    if not request.session.get("user_No"):
+        return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url="/dist_eventlist", status_code=303)
+
+@app.get("/events/club")
+async def club_events_home(request: Request):
+    if not request.session.get("user_No"):
+        return RedirectResponse(url="/", status_code=303)
+    if request.session.get("user_Role") != "CUSER":
+        return RedirectResponse(url="/dist_eventlist", status_code=303)
+    clubno = request.session.get("user_Clubno")
+    if not clubno:
+        raise HTTPException(status_code=400, detail="사용자 클럽 정보가 설정되지 않았습니다.")
+    return RedirectResponse(url=f"/club_eventlist/{clubno}", status_code=303)
+
 @app.get("/club_eventlist/{clubno}", response_class=HTMLResponse)
 async def ceventlist(request: Request, clubno: int, db: AsyncSession = Depends(get_db), user_no: int = Depends(get_current_user)):
     locations = await get_locations(db)
@@ -2138,6 +2182,108 @@ async def _get_cabinet_ranks(
     ]
     ranks.sort(key=lambda rank: list(role_titles).index(rank["rankSourceTitle"]))
     return ranks
+
+
+# ------------------------------------------
+# YK55 REST API Endpoints for Mobile App
+# ------------------------------------------
+@app.get("/api/yk55/greetings")
+async def api_yk55_greetings(db: AsyncSession = Depends(get_db)):
+    doclist = await getdocList(db)
+    if not doclist:
+        return []
+    result = []
+    for doc in doclist:
+        if hasattr(doc, '_mapping'):
+            d = dict(doc._mapping)
+            doc_no = d.get("docNo")
+            doc_title = d.get("docTitle", "")
+            doc_conts = d.get("docContents", "")
+            member_title = d.get("memberTitle", "")
+            member_name = d.get("memberName", "")
+            doc_type = d.get("docType", "")
+            doc_event = d.get("docEvent")
+            reg_date = str(d.get("regDate", "")) if d.get("regDate") else ""
+            mod_date = str(d.get("modDate", "")) if d.get("modDate") else None
+            event_title = d.get("eventTitle", "")
+        else:
+            doc_no = doc[0] if len(doc) > 0 else None
+            doc_title = doc[1] if len(doc) > 1 else ""
+            doc_conts = doc[2] if len(doc) > 2 else ""
+            member_title = doc[3] if len(doc) > 3 else ""
+            member_name = doc[4] if len(doc) > 4 else ""
+            doc_type = doc[6] if len(doc) > 6 else ""
+            doc_event = doc[7] if len(doc) > 7 else None
+            reg_date = str(doc[9]) if len(doc) > 9 and doc[9] else ""
+            mod_date = str(doc[10]) if len(doc) > 10 and doc[10] else None
+            event_title = doc[12] if len(doc) > 12 and doc[12] else ""
+
+        result.append({
+            "docNo": doc_no,
+            "docTitle": doc_title,
+            "docContents": doc_conts,
+            "memberTitle": member_title,
+            "memberName": member_name,
+            "docType": doc_type,
+            "docEvent": doc_event,
+            "regDate": reg_date,
+            "modDate": mod_date,
+            "eventTitle": event_title,
+            "photoUrl": f"/static/img/docs/docphoto_{doc_no}.png" if doc_no else None
+        })
+    return result
+
+@app.get("/api/yk55/greetings/{docno}")
+async def api_yk55_greeting_detail(docno: int, db: AsyncSession = Depends(get_db)):
+    doc = await getdocdetail(docno, db)
+    if not doc:
+        raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
+    if hasattr(doc, '_mapping'):
+        d = dict(doc._mapping)
+        doc_contents = d.get("CONVERT(a.docContents using utf8mb4)") or d.get("docContents", "")
+        return {
+            "docNo": d.get("docNo"),
+            "docEvent": d.get("docEvent"),
+            "memberTitle": d.get("memberTitle", ""),
+            "memberName": d.get("memberName", ""),
+            "docTitle": d.get("docTitle", ""),
+            "docContents": doc_contents,
+            "docType": d.get("docType", ""),
+            "regDate": str(d.get("regDate", "")) if d.get("regDate") else "",
+            "modDate": str(d.get("modDate", "")) if d.get("modDate") else None,
+            "eventTitle": d.get("eventTitle", ""),
+            "photoUrl": f"/static/img/docs/docphoto_{docno}.png"
+        }
+    else:
+        return {
+            "docNo": doc[0],
+            "docEvent": doc[1],
+            "memberTitle": doc[2],
+            "memberName": doc[3],
+            "docTitle": doc[4],
+            "docContents": doc[5] if len(doc) > 5 else "",
+            "docType": doc[6] if len(doc) > 6 else "",
+            "regDate": str(doc[7]) if len(doc) > 7 and doc[7] else "",
+            "modDate": str(doc[8]) if len(doc) > 8 and doc[8] else None,
+            "eventTitle": doc[9] if len(doc) > 9 and doc[9] else "",
+            "photoUrl": f"/static/img/docs/docphoto_{docno}.png"
+        }
+
+@app.get("/api/yk55/periods")
+async def api_yk55_periods(db: AsyncSession = Depends(get_db)):
+    periods = await getperiod(db)
+    return periods
+
+@app.get("/api/yk55/cabinet/{periodno}")
+async def api_yk55_cabinet(periodno: int, db: AsyncSession = Depends(get_db)):
+    cabs = await get_cabhist_wname(periodno, db)
+    result = []
+    for item in cabs:
+        d = dict(item) if isinstance(item, dict) else dict(item._mapping)
+        member_no = d.get("memberNo")
+        d["photoUrl"] = f"/api/member_photo/{member_no}/{periodno}" if member_no else None
+        result.append(d)
+    return result
 
 
 @app.get("/api/yk55/cabinet-members")
