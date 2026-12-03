@@ -960,7 +960,7 @@ async def servhist_import_template(
     guide.append(["항목", "작성 안내"])
     guide_rows = [
         ("봉사명", "필수. 최대 1,000자"),
-        ("봉사구분", "DISTM(지구행사), REGIM(지역행사), CLUBM(클럽행사). 비우면 DISTM"),
+        ("봉사구분", "DISTM(지구행사), REGIM(지역행사), CLUBM(클럽행사), MOTTO(총재표어), GUIDE(지침), SUMRY(사업개요), FOCUS(중점사업). 비우면 DISTM"),
         ("시작일 / 종료일", "선택. 엑셀 날짜 또는 YYYY-MM-DD 형식"),
         ("봉사비용", "선택. 0 이상의 정수. 비우면 0원"),
         ("봉사내용", "선택. 최대 2,000자"),
@@ -3157,9 +3157,24 @@ async def delete_servhist(
     return RedirectResponse(url=redirect_url, status_code=303)
 
 @app.get("/add_servhist", response_class=HTMLResponse)
-async def addservhist(request: Request,db: AsyncSession = Depends(get_db) ,user_no: int = Depends(get_current_user)):
-    return templates.TemplateResponse("yk55/yk55_add_servhist.html",
-                                          {"request": request, "session": dict(request.session)})
+async def addservhist(
+    request: Request,
+    period: int | None = None,
+    periodNo: int | None = None,
+    db: AsyncSession = Depends(get_db),
+    user_no: int = Depends(get_current_user),
+):
+    selected_period = period if period is not None else periodNo
+    periods = await getperiod(db)
+    return templates.TemplateResponse(
+        "yk55/yk55_add_servhist.html",
+        {
+            "request": request,
+            "session": dict(request.session),
+            "periods": periods,
+            "period": selected_period,
+        },
+    )
 
 # ==========================================
 # 🚀 웹하드 라우터 연결

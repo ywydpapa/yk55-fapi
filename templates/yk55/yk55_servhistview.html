@@ -34,7 +34,7 @@
                             <a href="/yk55servhist" class="btn btn-sm btn-secondary shadow-sm mr-1">
                                 <i class="fas fa-list fa-sm text-white-50 mr-1"></i>회기 목록
                             </a>
-                            <a href="/add_servhist" class="btn btn-sm btn-primary shadow-sm">
+                            <a href="/add_servhist?period={{ period }}" class="btn btn-sm btn-primary shadow-sm">
                                 <i class="fas fa-plus fa-sm text-white-50 mr-1"></i>새로운 봉사실적 등록
                             </a>
                         </div>
@@ -84,6 +84,14 @@
                                                     <span class="badge badge-success px-2 py-1">지역행사</span>
                                                 {% elif item.serveType == 'CLUBM' %}
                                                     <span class="badge badge-warning px-2 py-1">클럽행사</span>
+                                                {% elif item.serveType == 'MOTTO' %}
+                                                    <span class="badge badge-info px-2 py-1">총재표어</span>
+                                                {% elif item.serveType == 'GUIDE' %}
+                                                    <span class="badge badge-dark px-2 py-1">지침</span>
+                                                {% elif item.serveType == 'SUMRY' %}
+                                                    <span class="badge badge-secondary px-2 py-1">사업개요</span>
+                                                {% elif item.serveType == 'FOCUS' %}
+                                                    <span class="badge badge-danger px-2 py-1">중점사업</span>
                                                 {% else %}
                                                     <span class="badge badge-secondary px-2 py-1">{{ item.serveType or '기타' }}</span>
                                                 {% endif %}

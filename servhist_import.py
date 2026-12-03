@@ -16,7 +16,7 @@ SERVHIST_IMPORT_COLUMNS = (
     ("봉사비용", "serveCost"),
     ("봉사내용", "serveContent"),
 )
-SERVHIST_TYPES = {"DISTM", "REGIM", "CLUBM"}
+SERVHIST_TYPES = {"DISTM", "REGIM", "CLUBM", "MOTTO", "GUIDE", "SUMRY", "FOCUS"}
 MAX_SERVHIST_COST = 9_223_372_036_854_775_807
 
 
@@ -134,7 +134,9 @@ def validate_servhist_rows(
 
         serve_type = str(row.get("serveType") or "DISTM").strip().upper()
         if serve_type not in SERVHIST_TYPES:
-            errors.append("봉사구분은 DISTM, REGIM, CLUBM 중 하나여야 합니다.")
+            errors.append(
+                "봉사구분은 DISTM, REGIM, CLUBM, MOTTO, GUIDE, SUMRY, FOCUS 중 하나여야 합니다."
+            )
 
         parsed_dates: dict[str, date | None] = {}
         for field, label in (
