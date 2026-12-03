@@ -252,6 +252,53 @@ async def getperiod(db: AsyncSession):
     result = await db.execute(query, {"xapp": "1000010000"})
     return [dict(row._mapping) for row in result.fetchall()]
 
+
+async def get_yk55_periods_summary(db: AsyncSession):
+    query = text("""
+                 SELECT p.periodNo,
+                        p.yearFr,
+                        p.yearTo,
+                        p.periodTitle,
+                        p.periodTitle2,
+                        g.memberName AS governorName,
+                        g.clubName AS governorClub,
+                        m.governorSlogan
+                 FROM yk_period p
+                 LEFT JOIN (
+                     SELECT a.periodNo, c.memberName, d.clubName
+                     FROM yk_distStaff a
+                     INNER JOIN (
+                         SELECT ds.periodNo, MIN(ds.dstaffNo) AS first_dstaffNo
+                         FROM yk_distStaff ds
+                         INNER JOIN yk_rank r
+                             ON ds.rankNo = r.rankNo AND r.attrib = :xapp
+                         WHERE ds.attrib = :xapp
+                           AND r.rankTitle = '지구총재'
+                         GROUP BY ds.periodNo
+                     ) fg ON a.dstaffNo = fg.first_dstaffNo
+                     LEFT JOIN yk_members c ON a.memberNo = c.memberNo
+                     LEFT JOIN yk_club d ON a.clubNo = d.clubNo
+                 ) g ON p.periodNo = g.periodNo
+                 LEFT JOIN (
+                     SELECT sh.periodNo,
+                            COALESCE(
+                                NULLIF(TRIM(sh.serveTitle), ''),
+                                NULLIF(TRIM(sh.serveContent), '')
+                            ) AS governorSlogan
+                     FROM yk_serveHist sh
+                     INNER JOIN (
+                         SELECT periodNo, MAX(serveNo) AS latest_serveNo
+                         FROM yk_serveHist
+                         WHERE attrib = :xapp
+                           AND serveType = 'MOTTO'
+                         GROUP BY periodNo
+                     ) fm ON sh.serveNo = fm.latest_serveNo
+                 ) m ON p.periodNo = m.periodNo
+                 WHERE p.attrib = :xapp
+                 ORDER BY p.periodNo """)
+    result = await db.execute(query, {"xapp": "1000010000"})
+    return [dict(row._mapping) for row in result.fetchall()]
+
 async def getcategory(cattype: str, db: AsyncSession):
     query = text("""
                  SELECT catNo, catTitle, catTitleEng

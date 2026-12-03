@@ -2271,7 +2271,7 @@ async def api_yk55_greeting_detail(docno: int, db: AsyncSession = Depends(get_db
 
 @app.get("/api/yk55/periods")
 async def api_yk55_periods(db: AsyncSession = Depends(get_db)):
-    periods = await getperiod(db)
+    periods = await get_yk55_periods_summary(db)
     return periods
 
 @app.get("/api/yk55/cabinet/{periodno}")
