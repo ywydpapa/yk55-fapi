@@ -90,6 +90,28 @@ class PeriodsMottoApiTests(unittest.TestCase):
         self.assertIn("yk_distStaff", db.last_query)
         self.assertEqual(db.last_params, {"xapp": "1000010000", "pno": 55})
 
+    def test_api_yk55_clubs_excludes_club_zero(self):
+        sample_rows = [
+            {
+                "clubNo": 1,
+                "clubCno": 1,
+                "clubName": "부산클럽",
+                "clubNameEng": "BUSAN LIONS CLUB",
+                "clubEstdate": "1960-06-01",
+                "clubAddr": "부산 중구 중앙대로 124",
+                "clubTel": "051-645-0882",
+                "memberCount": 59,
+            }
+        ]
+        db = FakePeriodsDB(sample_rows)
+
+        result = asyncio.run(main.api_yk55_clubs(db=db))
+
+        self.assertEqual(result, sample_rows)
+        self.assertIn("yk_club", db.last_query)
+        self.assertIn("a.clubNo > 0", db.last_query)
+        self.assertEqual(db.last_params, {"xapp": "1000010000"})
+
 
 if __name__ == "__main__":
     unittest.main()

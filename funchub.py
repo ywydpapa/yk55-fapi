@@ -689,6 +689,29 @@ async def get_club(db: AsyncSession):
     result = await db.execute(query, {"xapp": "1000010000"})
     return [dict(row._mapping) for row in result.fetchall()]
 
+
+async def get_yk55_clubs(db: AsyncSession):
+    query = text("""SELECT a.clubNo,
+                           a.clubCno,
+                           a.clubName,
+                           a.clubNameEng,
+                           a.clubEstdate,
+                           a.clubAddr,
+                           a.clubTel,
+                           COUNT(b.memberNo) AS memberCount
+                    FROM yk_club a
+                    LEFT JOIN yk_members b
+                        ON a.clubNo = b.clubNo
+                       AND b.attrib = :xapp
+                       AND b.memberStatus = 'ACTIV'
+                    WHERE a.attrib = :xapp
+                      AND a.clubNo > 0
+                    GROUP BY a.clubNo, a.clubCno, a.clubName, a.clubNameEng,
+                             a.clubEstdate, a.clubAddr, a.clubTel
+                    ORDER BY a.clubCno, a.clubNo""")
+    result = await db.execute(query, {"xapp": "1000010000"})
+    return [dict(row._mapping) for row in result.fetchall()]
+
 async def get_memberreports(clubno: int, db: AsyncSession):
     query = text("""SELECT a.periodNo, a.periodMonth, a.clubNo, b.periodTitle2,
                            (select count(*) from yk_members where clubNo = :clubNo and memberStatus = :stat) act,

@@ -2298,6 +2298,11 @@ async def api_yk55_district_officers(periodno: int, db: AsyncSession = Depends(g
     return result
 
 
+@app.get("/api/yk55/clubs")
+async def api_yk55_clubs(db: AsyncSession = Depends(get_db)):
+    return await get_yk55_clubs(db)
+
+
 @app.get("/api/yk55/cabinet-members")
 async def yk55_cabinet_members(
     q: str = Query(..., min_length=2, max_length=50),
