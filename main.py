@@ -2858,10 +2858,7 @@ async def yk55_district_officer_delete(
         status_code=303,
     )
 
-@app.get("/yk55mjfhist", response_class=HTMLResponse)
-async def yk55mjfhist(request: Request, user_no: int = Depends(get_current_user)):
-    return templates.TemplateResponse("yk55/yk55_mjfhist.html",
-                                          {"request": request, "session": dict(request.session)})
+register_honor_routes(app, templates, get_db, get_current_user, require_admin)
 
 
 @app.get("/privacy", response_class=HTMLResponse)
