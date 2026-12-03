@@ -596,17 +596,19 @@ async def get_dmemberhist_wname(periodno: int, db: AsyncSession):
                                           WHEN '전감사' THEN 8
                                           WHEN '사무총장' THEN 9
                                           WHEN '재무총장' THEN 10
-                                          WHEN '총재대외홍보특임' THEN 11
-                                          WHEN '총재상임고문' THEN 12
-                                          WHEN '연수부원장' THEN 13
-                                          WHEN '총재고문' THEN 14
-                                          WHEN '지역위원장' THEN 15
-                                          WHEN '기획위원장' THEN 16
-                                          WHEN '사무부총장' THEN 17
-                                          WHEN '재무부총장' THEN 18
-                                          WHEN '공인가이딩' THEN 19
-                                          WHEN '지대위원장' THEN 20
-                                          WHEN '명예위원장' THEN 21
+                                          WHEN '기획총장' THEN 11
+                                          WHEN '총재대외홍보특임' THEN 12
+                                          WHEN '총재상임고문' THEN 13
+                                          WHEN '연수부원장' THEN 14
+                                          WHEN '총재고문' THEN 15
+                                          WHEN '지역위원장' THEN 16
+                                          WHEN '기획위원장' THEN 17
+                                          WHEN '수석부총장' THEN 18
+                                          WHEN '사무부총장' THEN 19
+                                          WHEN '재무부총장' THEN 20
+                                          WHEN '공인가이딩' THEN 21
+                                          WHEN '지대위원장' THEN 22
+                                          WHEN '명예위원장' THEN 23
                                           ELSE 100
                                       END, b.sortNo, c.memberName""")
     result = await db.execute(query, {"xapp": "1000010000", "pno": periodno})
