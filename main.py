@@ -2286,6 +2286,18 @@ async def api_yk55_cabinet(periodno: int, db: AsyncSession = Depends(get_db)):
     return result
 
 
+@app.get("/api/yk55/district-officers/{periodno}")
+async def api_yk55_district_officers(periodno: int, db: AsyncSession = Depends(get_db)):
+    officers = await get_dmemberhist_wname(periodno, db)
+    result = []
+    for item in officers:
+        d = dict(item) if isinstance(item, dict) else dict(item._mapping)
+        member_no = d.get("memberNo")
+        d["photoUrl"] = f"/api/member_photo/{member_no}/{periodno}" if member_no else None
+        result.append(d)
+    return result
+
+
 @app.get("/api/yk55/cabinet-members")
 async def yk55_cabinet_members(
     q: str = Query(..., min_length=2, max_length=50),

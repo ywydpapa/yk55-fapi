@@ -182,14 +182,14 @@
                             {% for mem in vice_governors %}{{ cabinet_member_card(mem) }}{% endfor %}
                         </div>
                         {% endif %}
-                        {% if chief_deputy_governors %}
-                        <div class="cabinet-tier cabinet-tier-support">
-                            {% for mem in chief_deputy_governors %}{{ cabinet_member_card(mem) }}{% endfor %}
-                        </div>
-                        {% endif %}
                         {% if secretaries %}
                         <div class="cabinet-tier cabinet-tier-support">
                             {% for mem in secretaries %}{{ cabinet_member_card(mem) }}{% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if chief_deputy_governors %}
+                        <div class="cabinet-tier cabinet-tier-support">
+                            {% for mem in chief_deputy_governors %}{{ cabinet_member_card(mem) }}{% endfor %}
                         </div>
                         {% endif %}
                         {% if deputy_secretaries %}

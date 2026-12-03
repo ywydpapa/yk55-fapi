@@ -57,6 +57,39 @@ class PeriodsMottoApiTests(unittest.TestCase):
         self.assertIn("governorSlogan", db.last_query)
         self.assertEqual(db.last_params, {"xapp": "1000010000"})
 
+    def test_api_yk55_district_officers_returns_all_officers_with_photo_url(self):
+        sample_rows = [
+            {
+                "dstaffNo": 101,
+                "periodNo": 55,
+                "memberNo": 208,
+                "memberName": "김용권",
+                "clubName": "동백클럽",
+                "rankTitle": "지구총재",
+                "rankNo": 1,
+                "sortNo": 50,
+            },
+            {
+                "dstaffNo": 202,
+                "periodNo": 55,
+                "memberNo": 999,
+                "memberName": "홍길동",
+                "clubName": "부산클럽",
+                "rankTitle": "전총재",
+                "rankNo": 10,
+                "sortNo": 60,
+            },
+        ]
+        db = FakePeriodsDB(sample_rows)
+
+        result = asyncio.run(main.api_yk55_district_officers(periodno=55, db=db))
+
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]["photoUrl"], "/api/member_photo/208/55")
+        self.assertEqual(result[1]["photoUrl"], "/api/member_photo/999/55")
+        self.assertIn("yk_distStaff", db.last_query)
+        self.assertEqual(db.last_params, {"xapp": "1000010000", "pno": 55})
+
 
 if __name__ == "__main__":
     unittest.main()
