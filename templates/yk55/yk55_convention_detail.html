@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    {% include '/common/commHeader.html' %}
+</head>
+<body id="page-top">
+<div id="wrapper">
+    {% include '/common/sidebar.html' %}
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            {% include '/common/topbar.html' %}
+            <div class="container-fluid">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <a href="/yk55mjfhist?tab={{ conv.convType }}" class="small text-secondary">&larr; 목록으로 돌아가기</a>
+                        <h1 class="h3 mb-0 text-gray-800">{{ conv.roundTitle }}</h1>
+                    </div>
+                    {% if session.user_Role == 'ADMIN' %}
+                    <form action="/yk55mjfhist/conventions/{{ conv.convNo }}/delete" method="post" onsubmit="return confirm('이 대회 회차를 삭제하시겠습니까?');">
+                        <input type="hidden" name="convType" value="{{ conv.convType }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">회차 삭제</button>
+                    </form>
+                    {% endif %}
+                </div>
+
+                {% if request.query_params.get('saved') == '1' %}
+                <div class="alert alert-success">저장되었습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('deleted') == '1' %}
+                <div class="alert alert-warning">삭제되었습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('photos_uploaded') %}
+                <div class="alert alert-success">사진 {{ request.query_params.get('photos_uploaded') }}장을 업로드했습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('imported') %}
+                <div class="alert alert-success">참가자 {{ request.query_params.get('imported') }}명을 엑셀에서 등록했습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('error') %}
+                <div class="alert alert-danger">{{ request.query_params.get('error') }}</div>
+                {% endif %}
+
+                <!-- 1. 대회 기본 정보 & 스케치 -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2">
+                        <h6 class="m-0 font-weight-bold text-primary">대회 정보 및 스케치</h6>
+                    </div>
+                    <div class="card-body">
+                        <form action="/yk55mjfhist/conventions/{{ conv.convNo }}/update" method="post">
+                            <div class="form-row">
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">회차</label>
+                                    <input type="number" name="roundNo" class="form-control form-control-sm" value="{{ conv.roundNo }}" required>
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label class="small font-weight-bold">대회명</label>
+                                    <input type="text" name="roundTitle" class="form-control form-control-sm" value="{{ conv.roundTitle }}" required>
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">개최연도/기간</label>
+                                    <input type="text" name="eventYear" class="form-control form-control-sm" value="{{ conv.eventYear or '' }}">
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">개최지</label>
+                                    <input type="text" name="location" class="form-control form-control-sm" value="{{ conv.location or '' }}">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="small font-weight-bold">스케치 내용</label>
+                                <textarea name="sketchContent" rows="5" class="form-control form-control-sm">{{ conv.sketchContent or '' }}</textarea>
+                            </div>
+                            {% if session.user_Role == 'ADMIN' %}
+                            <div class="text-right">
+                                <button type="submit" class="btn btn-sm btn-primary">정보/스케치 저장</button>
+                            </div>
+                            {% endif %}
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 2. 스케치 사진 갤러리 (다중 업로드) -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">스케치 사진 ({{ conv.photoCount }}장)</h6>
+                    </div>
+                    <div class="card-body">
+                        {% if session.user_Role == 'ADMIN' %}
+                        <form action="/yk55mjfhist/conventions/{{ conv.convNo }}/photos/upload" method="post" enctype="multipart/form-data" class="mb-4 p-3 bg-light rounded">
+                            <div class="form-row align-items-end">
+                                <div class="form-group col-md-6 mb-2">
+                                    <label class="small font-weight-bold">사진 선택 (여러 장 동시 선택 가능)</label>
+                                    <input type="file" name="files" accept="image/*" multiple class="form-control-file" required>
+                                </div>
+                                <div class="form-group col-md-4 mb-2">
+                                    <label class="small font-weight-bold">공통 설명 (선택)</label>
+                                    <input type="text" name="caption" class="form-control form-control-sm" placeholder="예: 개회식 기념촬영">
+                                </div>
+                                <div class="form-group col-md-2 mb-2 text-right">
+                                    <button type="submit" class="btn btn-sm btn-success btn-block">사진 업로드</button>
+                                </div>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if conv.photos %}
+                        <div class="row">
+                            {% for photo in conv.photos %}
+                            <div class="col-6 col-md-3 mb-3">
+                                <div class="card h-100">
+                                    <img src="{{ photo.url }}" class="card-img-top" style="height: 150px; object-fit: cover;" alt="스케치 사진">
+                                    <div class="card-body p-2 d-flex flex-column justify-content-between">
+                                        <p class="small text-muted mb-2">{{ photo.caption or '' }}</p>
+                                        {% if session.user_Role == 'ADMIN' %}
+                                        <form action="/yk55mjfhist/conventions/photos/{{ photo.photoNo }}/delete" method="post" onsubmit="return confirm('사진을 삭제하시겠습니까?');">
+                                            <input type="hidden" name="convNo" value="{{ conv.convNo }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger btn-block py-0">삭제</button>
+                                        </form>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <p class="text-center text-muted py-3 mb-0">등록된 스케치 사진이 없습니다.</p>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- 3. 참가자 명단 -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">참가자 명단 ({{ conv.memberCount }}명)</h6>
+                        {% if session.user_Role == 'ADMIN' %}
+                        <a href="/yk55mjfhist/conventions/members/template" class="btn btn-sm btn-outline-success">엑셀 양식 다운로드</a>
+                        {% endif %}
+                    </div>
+                    <div class="card-body">
+                        {% if session.user_Role == 'ADMIN' %}
+                        <div class="row mb-3">
+                            <div class="col-lg-7 mb-2">
+                                <form action="/yk55mjfhist/conventions/{{ conv.convNo }}/members/add" method="post" class="form-row align-items-end p-2 bg-light rounded">
+                                    <div class="form-group col-md-4 mb-1">
+                                        <label class="small font-weight-bold">클럽명</label>
+                                        <input type="text" name="clubName" class="form-control form-control-sm" placeholder="예: 부산클럽">
+                                    </div>
+                                    <div class="form-group col-md-3 mb-1">
+                                        <label class="small font-weight-bold">회원명</label>
+                                        <input type="text" name="memberName" class="form-control form-control-sm" required>
+                                    </div>
+                                    <div class="form-group col-md-3 mb-1">
+                                        <label class="small font-weight-bold">직책/비고</label>
+                                        <input type="text" name="roleTitle" class="form-control form-control-sm">
+                                    </div>
+                                    <div class="form-group col-md-2 mb-1">
+                                        <button type="submit" class="btn btn-sm btn-primary btn-block">추가</button>
+                                    </div>
+                                </form>
+                            </div>
+                            <div class="col-lg-5 mb-2">
+                                <form action="/yk55mjfhist/conventions/{{ conv.convNo }}/members/import" method="post" enctype="multipart/form-data" class="p-2 bg-light rounded">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <input type="file" name="file" accept=".xlsx" class="form-control-file small" required>
+                                        <button type="submit" class="btn btn-sm btn-success text-nowrap">엑셀 등록</button>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="replace_existing" value="1" id="replaceMembers">
+                                        <label class="form-check-label small" for="replaceMembers">기존 참가자 명단 교체</label>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        {% if conv.members %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered">
+                                <thead class="thead-light text-center">
+                                <tr>
+                                    <th style="width: 60px">번호</th>
+                                    <th style="width: 28%">클럽명</th>
+                                    <th style="width: 24%">회원명</th>
+                                    <th>직책/비고</th>
+                                    {% if session.user_Role == 'ADMIN' %}
+                                    <th style="width: 80px">관리</th>
+                                    {% endif %}
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {% for m in conv.members %}
+                                <tr>
+                                    <td class="text-center">{{ loop.index }}</td>
+                                    <td class="text-center">{{ m.clubName or '-' }}</td>
+                                    <td class="text-center font-weight-bold">{{ m.memberName }}</td>
+                                    <td>{{ m.roleTitle or '' }}</td>
+                                    {% if session.user_Role == 'ADMIN' %}
+                                    <td class="text-center">
+                                        <form action="/yk55mjfhist/conventions/members/{{ m.cmNo }}/delete" method="post" onsubmit="return confirm('삭제하시겠습니까?');">
+                                            <input type="hidden" name="convNo" value="{{ conv.convNo }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0">삭제</button>
+                                        </form>
+                                    </td>
+                                    {% endif %}
+                                </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <p class="text-center text-muted py-3 mb-0">등록된 참가자가 없습니다.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="sticky-footer bg-white">
+            <div class="container my-auto">
+                <div class="copyright text-center my-auto">
+                    <span>Copyright &copy; SOFTCORE 2026</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+{% include '/common/commonScript.html' %}
+</body>
+</html>

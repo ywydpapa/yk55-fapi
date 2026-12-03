@@ -39,6 +39,7 @@ from servhist_import import (
     servhist_duplicate_key,
     validate_servhist_rows,
 )
+from honors import register_honor_routes
 
 CABINET_ROLE_TITLES = {
     "지구총재": "지구총재",
