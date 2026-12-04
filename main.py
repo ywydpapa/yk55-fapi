@@ -40,6 +40,7 @@ from servhist_import import (
     validate_servhist_rows,
 )
 from honors import register_honor_routes
+from charters import register_charter_routes
 
 CABINET_ROLE_TITLES = {
     "지구총재": "지구총재",
@@ -2859,6 +2860,7 @@ async def yk55_district_officer_delete(
     )
 
 register_honor_routes(app, templates, get_db, get_current_user, require_admin)
+register_charter_routes(app, templates, get_db, get_current_user, require_admin)
 
 
 @app.get("/privacy", response_class=HTMLResponse)
