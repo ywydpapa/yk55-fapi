@@ -181,6 +181,79 @@ class ChartersUnitTests(unittest.TestCase):
         self.assertIn("/yk55charter/docs/{doc_no:int}/versions/save", route_paths)
         self.assertIn("/yk55charter/docs/{doc_no:int}/versions/{version_no:int}/publish", route_paths)
 
+    def test_charter_html_templates_render_without_missing_includes(self):
+        from starlette.requests import Request
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/yk55charter",
+            "headers": [],
+            "query_string": b"",
+            "app": main.app,
+            "router": main.app.router,
+        }
+        request = Request(scope)
+
+        list_resp = main.templates.TemplateResponse(
+            "yk55/yk55_charter_list.html",
+            {
+                "request": request,
+                "session": {"user_Role": "ADMIN", "user_Name": "관리자"},
+                "docs": [
+                    {
+                        "docNo": 9,
+                        "sortNo": 9,
+                        "docCategory": "355-A지구 헌장",
+                        "docTitle": "355-A지구 헌장 및 부칙",
+                        "versionLabel": "2022.03.26 개정",
+                        "revisionDate": "2022-03-26",
+                        "versionCount": 1,
+                    }
+                ],
+                "categories": charters.CHARTER_CATEGORIES,
+            },
+        )
+        self.assertIn("355-A지구 헌장 및 부칙", list_resp.body.decode("utf-8"))
+
+        detail_resp = main.templates.TemplateResponse(
+            "yk55/yk55_charter_detail.html",
+            {
+                "request": request,
+                "session": {"user_Role": "ADMIN", "user_Name": "관리자"},
+                "doc": {
+                    "docNo": 9,
+                    "sortNo": 9,
+                    "docCategory": "355-A지구 헌장",
+                    "docTitle": "355-A지구 헌장 및 부칙",
+                    "currentVersionNo": 1,
+                    "activeVersion": {
+                        "versionNo": 1,
+                        "versionLabel": "2022.03.26 개정",
+                        "revisionDate": "2022-03-26",
+                        "revisionHistoryText": "1982년 4월 14일 개정",
+                        "revisionNote": "초기 등록",
+                        "contentHtml": "<dl><dt>제 1 장 총칙</dt><dd><p>제1조 명칭</p>본문</dd></dl>",
+                        "status": "PUBLISHED",
+                    },
+                    "versions": [
+                        {
+                            "versionNo": 1,
+                            "versionLabel": "2022.03.26 개정",
+                            "revisionDate": "2022-03-26",
+                            "status": "PUBLISHED",
+                            "isCurrent": True,
+                            "revisionNote": "초기 등록",
+                            "regDate": "2026-12-04 23:15",
+                        }
+                    ],
+                },
+                "categories": charters.CHARTER_CATEGORIES,
+                "version_contents": {1: "<dl><dt>제 1 장 총칙</dt></dl>"},
+            },
+        )
+        self.assertIn("새 버전으로 저장 및 게시", detail_resp.body.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
