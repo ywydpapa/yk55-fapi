@@ -254,6 +254,35 @@ class ChartersUnitTests(unittest.TestCase):
         )
         self.assertIn("새 버전으로 저장 및 게시", detail_resp.body.decode("utf-8"))
 
+    def test_convert_international_charter_html_preserves_sections_tables_and_toc(self):
+        sample_html = """
+        <main>
+          <section id="intro" class="card">
+            <h3 class="article-title">국제라이온스협회 목적 · 소망서 · 임무서</h3>
+            <p>본문 설명</p>
+          </section>
+          <section id="const-1" class="card">
+            <h3 class="article-title">제1조 - 명칭</h3>
+            <ol type="a"><li>항목</li></ol>
+          </section>
+          <section id="bylaw-12" class="card bylaws-card">
+            <h3 class="article-title">제12조 - 회비</h3>
+            <table><thead><tr><th>시기</th><th>회비</th></tr></thead><tbody><tr><td>현행</td><td>US$25.00</td></tr></tbody></table>
+          </section>
+        </main>
+        """
+        converted = charters.convert_international_charter_html(sample_html)
+        self.assertIn("<dt>개요 · 목적 및 임원진</dt>", converted)
+        self.assertIn("<dt>제1부 국제 헌장 (제1조~제9조)</dt>", converted)
+        self.assertIn("<dt>제2부 부칙 (제8조~제14조)</dt>", converted)
+        self.assertIn('<ol type="a">', converted)
+        self.assertIn("US$25.00", converted)
+
+        toc = charters.parse_charter_toc(converted)
+        self.assertIn({"type": "chapter", "title": "제2부 부칙 (제8조~제14조)"}, toc)
+        self.assertIn({"type": "article", "title": "제12조 - 회비"}, toc)
+        self.assertIn({"type": "section", "title": "국제라이온스협회 목적 · 소망서 · 임무서"}, toc)
+
 
 if __name__ == "__main__":
     unittest.main()

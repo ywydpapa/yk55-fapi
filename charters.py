@@ -72,7 +72,7 @@ class _CharterHtmlSanitizer(HTMLParser):
     }
     VOID_TAGS = {"br", "hr"}
     SKIP_CONTENT_TAGS = {"script", "style", "iframe", "object", "embed", "noscript"}
-    ALLOWED_ATTRS = {"class", "colspan", "rowspan", "align"}
+    ALLOWED_ATTRS = {"class", "colspan", "rowspan", "align", "type"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
@@ -212,6 +212,62 @@ def extract_charter_from_lc355a_html(raw_html: str) -> tuple[str, str]:
     return "\n".join(revision_lines), sanitize_charter_html(working)
 
 
+def convert_international_charter_html(raw_html: str) -> str:
+    """Convert standalone Lions International Constitution & By-Laws HTML into <div class='charter'><dl>...</dl></div>."""
+    main_match = re.search(r"<main[^>]*>(.*?)</main>", raw_html, flags=re.IGNORECASE | re.DOTALL)
+    body = main_match.group(1) if main_match else raw_html
+
+    section_pattern = re.compile(
+        r'<section\s+id="([^"]+)"[^>]*>(.*?)</section>',
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    sections_by_id: dict[str, str] = {}
+    for m in section_pattern.finditer(body):
+        sec_id = m.group(1).strip()
+        sec_inner = m.group(2).strip()
+        sec_inner = re.sub(
+            r'(<div\s+class="officer-item"[^>]*>\s*<strong>.*?</strong>)\s*(<span>)',
+            r"\1<br>\2",
+            sec_inner,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        sections_by_id[sec_id] = f'<div class="charter-article">\n{sec_inner}\n</div>'
+
+    if not sections_by_id:
+        return sanitize_charter_html(body)
+
+    groups: list[tuple[str, list[str]]] = [
+        ("개요 · 목적 및 임원진", ["intro", "officers"]),
+        ("제1부 국제 헌장 (제1조~제9조)", [f"const-{i}" for i in range(1, 10)]),
+        ("제2부 부칙 (제1조~제7조)", [f"bylaw-{i}" for i in range(1, 8)]),
+        ("제2부 부칙 (제8조~제14조)", [f"bylaw-{i}" for i in range(8, 15)]),
+        ("첨부 A · B (회원분류)", ["appendix-a", "appendix-b"]),
+        ("국제협회 윤리강령", ["ethics"]),
+    ]
+
+    parts: list[str] = ['<div class="charter">', "<dl>"]
+    used_ids: set[str] = set()
+    for title, id_list in groups:
+        chunk = [sections_by_id[sid] for sid in id_list if sid in sections_by_id]
+        used_ids.update(id_list)
+        if chunk:
+            parts.append(f"<dt>{html.escape(title)}</dt>")
+            parts.append('<dd class="rich-body">')
+            parts.extend(chunk)
+            parts.append("</dd>")
+
+    leftovers = [v for k, v in sections_by_id.items() if k not in used_ids]
+    if leftovers:
+        parts.append("<dt>기타</dt>")
+        parts.append('<dd class="rich-body">')
+        parts.extend(leftovers)
+        parts.append("</dd>")
+
+    parts.append("</dl>")
+    parts.append("</div>")
+    return sanitize_charter_html("\n".join(parts))
+
+
 def parse_charter_toc(content_html: str) -> list[dict[str, str]]:
     """Extract hierarchical Table of Contents (chapters, sections, articles) from charter HTML."""
     toc: list[dict[str, str]] = []
@@ -224,11 +280,16 @@ def parse_charter_toc(content_html: str) -> list[dict[str, str]]:
         text_val = re.sub(r"\s+", " ", html.unescape(text_val).replace("\xa0", " ")).strip()
         if not text_val:
             continue
-        if tag in {"dt", "h2", "h3"}:
+        if tag in {"dt", "h2"}:
             toc.append({"type": "chapter", "title": text_val})
+        elif tag == "h3":
+            if re.match(r"^제\s*\d+\s*조", text_val):
+                toc.append({"type": "article", "title": text_val})
+            else:
+                toc.append({"type": "section", "title": text_val})
         elif re.match(r"^제\s*\d+\s*절", text_val):
             toc.append({"type": "section", "title": text_val})
-        elif re.match(r"^제\s*\d+\s*조", text_val):
+        elif re.match(r"^제\s*\d+\s*조", text_val) and len(text_val) <= 60 and not text_val.endswith("."):
             toc.append({"type": "article", "title": text_val})
     return toc
 

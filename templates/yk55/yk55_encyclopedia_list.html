@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    {% include '/common/commHeader.html' %}
+</head>
+<body id="page-top">
+<div id="wrapper">
+    {% include '/common/sidebar.html' %}
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            {% include '/common/topbar.html' %}
+            <div class="container-fluid">
+                <div class="d-sm-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <h1 class="h3 mb-1 text-gray-800">제6장 라이온스 백과 관리</h1>
+                        <p class="text-muted small mb-0">라이온스 백과 각 항목의 본문을 저장하고 개정 버전별 이력을 관리합니다.</p>
+                    </div>
+                    {% if session.user_Role == 'ADMIN' %}
+                    <form action="/yk55encyclopedia/seed-defaults" method="post" class="mt-2 mt-sm-0">
+                        <button type="submit" class="btn btn-sm btn-outline-primary">
+                            <i class="fas fa-sync-alt"></i> 6장 기본 8개 목록 채우기
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+
+                {% if request.query_params.get('seeded') is not none %}
+                <div class="alert alert-info">기본 목록 중 누락된 {{ request.query_params.get('seeded') }}개 항목을 추가했습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('deleted') == '1' %}
+                <div class="alert alert-warning">항목이 삭제되었습니다.</div>
+                {% endif %}
+
+                {% if session.user_Role == 'ADMIN' %}
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2">
+                        <h6 class="m-0 font-weight-bold text-primary">새 라이온스 백과 항목 추가</h6>
+                    </div>
+                    <div class="card-body">
+                        <form action="/yk55encyclopedia/docs/add" method="post" class="form-row align-items-end">
+                            <div class="form-group col-md-2 mb-2">
+                                <label class="small font-weight-bold">순서</label>
+                                <input type="number" name="sortNo" class="form-control form-control-sm" value="{{ docs|length + 1 }}" required>
+                            </div>
+                            <div class="form-group col-md-3 mb-2">
+                                <label class="small font-weight-bold">구분</label>
+                                <select name="docCategory" class="form-control form-control-sm">
+                                    {% for cat in categories %}
+                                    <option value="{{ cat }}">{{ cat }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="form-group col-md-5 mb-2">
+                                <label class="small font-weight-bold">항목명</label>
+                                <input type="text" name="docTitle" class="form-control form-control-sm" placeholder="예: 국제라이온스 재단" required>
+                            </div>
+                            <div class="form-group col-md-2 mb-2">
+                                <button type="submit" class="btn btn-sm btn-primary btn-block">항목 등록</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">라이온스 백과 목록 (총 {{ docs|length }}건)</h6>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead class="thead-light">
+                                <tr>
+                                    <th style="width: 70px;" class="text-center">순서</th>
+                                    <th style="width: 150px;">구분</th>
+                                    <th>항목명</th>
+                                    <th style="width: 170px;">현재 게시 버전</th>
+                                    <th style="width: 120px;">기준일</th>
+                                    <th style="width: 90px;" class="text-center">버전수</th>
+                                    <th style="width: 130px;" class="text-center">관리</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {% for doc in docs %}
+                                <tr>
+                                    <td class="text-center align-middle">{{ doc.sortNo }}</td>
+                                    <td class="align-middle"><span class="badge badge-light border">{{ doc.docCategory }}</span></td>
+                                    <td class="align-middle">
+                                        <a href="/yk55encyclopedia/docs/{{ doc.docNo }}" class="font-weight-bold text-dark">
+                                            {{ doc.docTitle }}
+                                        </a>
+                                    </td>
+                                    <td class="align-middle">
+                                        {% if doc.versionLabel %}
+                                        <span class="badge badge-primary">{{ doc.versionLabel }}</span>
+                                        {% else %}
+                                        <span class="badge badge-secondary">미등록</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="align-middle small text-muted">{{ doc.revisionDate or '-' }}</td>
+                                    <td class="text-center align-middle">{{ doc.versionCount }}건</td>
+                                    <td class="text-center align-middle">
+                                        <a href="/yk55encyclopedia/docs/{{ doc.docNo }}" class="btn btn-sm btn-outline-primary">
+                                            내용·버전 관리
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="7" class="text-center py-4 text-muted">
+                                        등록된 항목이 없습니다. 상단의 "6장 기본 8개 목록 채우기" 버튼을 눌러 초기화하세요.
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="sticky-footer bg-white">
+            <div class="container my-auto">
+                <div class="copyright text-center my-auto">
+                    <span>Copyright &copy; SOFTCORE 2026</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+{% include '/common/commonScript.html' %}
+</body>
+</html>
