@@ -152,6 +152,101 @@ class EncyclopediaUnitTests(unittest.TestCase):
         self.assertIn("/api/yk55/encyclopedia/{doc_no:int}/versions/{version_no:int}", route_paths)
         self.assertIn("/yk55encyclopedia", route_paths)
         self.assertIn("/yk55encyclopedia/docs/{doc_no:int}", route_paths)
+        self.assertIn("/yk55encyclopedia/docs/{doc_no:int}/sync-lionpress", route_paths)
+
+    def test_sanitize_encyclopedia_html_allows_safe_links_and_blocks_unsafe_href(self):
+        raw = """
+        <div class="charter">
+            <dl>
+                <dt>라이온지</dt>
+                <dd class="rich-body">
+                    <a href="http://www.lionpress.co.kr/data_file/MIRAE_BOARD/1795675626.pdf" target="_blank" onclick="xss()">PDF 보기</a>
+                    <a href="javascript:alert(1)">위험 링크</a>
+                </dd>
+            </dl>
+        </div>
+        """
+        cleaned = encyclopedia.sanitize_encyclopedia_html(raw)
+        self.assertIn('href="http://www.lionpress.co.kr/data_file/MIRAE_BOARD/1795675626.pdf"', cleaned)
+        self.assertIn('rel="noopener noreferrer"', cleaned)
+        self.assertNotIn("onclick", cleaned)
+        self.assertNotIn("javascript:", cleaned)
+
+    def test_build_lionpress_encyclopedia_html_groups_by_year_and_parses_toc(self):
+        html_out = encyclopedia.build_lionpress_encyclopedia_html(
+            "2026-2027",
+            [("발행인 | 직권위원", "최순탁(2025-2027 국제이사)")],
+            [
+                {
+                    "idx": "19791",
+                    "title": "2026년 12월호",
+                    "year": 2026,
+                    "month": 12,
+                    "date": "2026-11-26",
+                    "pdfUrl": "http://www.lionpress.co.kr/data_file/MIRAE_BOARD/1795675626.pdf",
+                    "ebookUrl": "http://www.lionpress.co.kr/ebook/202612/index.html",
+                },
+                {
+                    "idx": "19286",
+                    "title": "2018년 10월호",
+                    "year": 2018,
+                    "month": 10,
+                    "date": "2018-11-06",
+                    "pdfUrl": "http://www.lionpress.co.kr/data_file/MIRAE_BOARD/1542071675.pdf",
+                    "ebookUrl": "",
+                },
+            ],
+        )
+        self.assertIn("최순탁(2025-2027 국제이사)", html_out)
+        self.assertIn("2026년 12월호", html_out)
+        self.assertIn("1795675626.pdf", html_out)
+        toc = encyclopedia.parse_encyclopedia_toc(html_out)
+        chapters = [t["title"] for t in toc if t["type"] == "chapter"]
+        self.assertEqual(
+            chapters,
+            [
+                "라이온지 소개 · 위원회 (2026-2027)",
+                "2026년 라이온지 (PDF)",
+                "2018~2019년 라이온지 (PDF)",
+            ],
+        )
+
+    def test_build_lionsclubs_website_encyclopedia_html_and_toc(self):
+        html_out = encyclopedia.build_lionsclubs_website_encyclopedia_html()
+        self.assertIn("https://www.lionsclubs.org/ko", html_out)
+        self.assertIn("https://portal.lionsclubs.org", html_out)
+        self.assertIn("http://www.lc355a.or.kr/", html_out)
+        toc = encyclopedia.parse_encyclopedia_toc(html_out)
+        chapters = [t["title"] for t in toc if t["type"] == "chapter"]
+        self.assertEqual(
+            chapters,
+            [
+                "국제협회 공식 한국어 홈페이지",
+                "주요 메뉴 및 바로가기 (lionsclubs.org/ko)",
+                "라이온 포털 (Lion Portal) 및 회원 자료실",
+                "관련 공식 사이트 (한국연합회 · 355-A지구 · 라이온지)",
+            ],
+        )
+
+    def test_build_lions_day_un_encyclopedia_html_and_toc(self):
+        html_out = encyclopedia.build_lions_day_un_encyclopedia_html()
+        self.assertIn(
+            "https://www.lionsclubs.org/ko/start-our-approach/lions-advocacy/lions-day-united-nations",
+            html_out,
+        )
+        self.assertIn("1945", html_out)
+        self.assertIn("ECOSOC", html_out)
+        toc = encyclopedia.parse_encyclopedia_toc(html_out)
+        chapters = [t["title"] for t in toc if t["type"] == "chapter"]
+        self.assertEqual(
+            chapters,
+            [
+                "UN과 라이온스의 날 (LDUN) 개요",
+                "1945년 유엔헌장과 협력 역사",
+                "주요 프로그램 및 국제 평화포스터 시상",
+                "최근 주요 개최 현황 (2024 · 2026)",
+            ],
+        )
 
     def test_encyclopedia_html_templates_render_without_missing_includes(self):
         from starlette.requests import Request

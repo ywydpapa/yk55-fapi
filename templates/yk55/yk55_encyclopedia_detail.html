@@ -67,6 +67,11 @@
             display: block;
             margin: 10px auto;
         }
+        .charter-preview-box a {
+            color: #0F2C59;
+            font-weight: 600;
+            text-decoration: underline;
+        }
         .charter-preview-box table {
             width: 100%;
             border-collapse: collapse;
@@ -113,9 +118,19 @@
                         <h1 class="h3 mb-0 text-gray-800">{{ doc.docTitle }}</h1>
                     </div>
                     {% if session.user_Role == 'ADMIN' %}
-                    <form action="/yk55encyclopedia/docs/{{ doc.docNo }}/delete" method="post" onsubmit="return confirm('이 항목을 삭제하시겠습니까?');">
-                        <button type="submit" class="btn btn-sm btn-outline-danger">항목 삭제</button>
-                    </form>
+                    <div class="d-flex">
+                        {% if '라이온지' in doc.docTitle %}
+                        <form action="/yk55encyclopedia/docs/{{ doc.docNo }}/sync-lionpress" method="post" class="mr-2"
+                              onsubmit="return confirm('http://www.lionpress.co.kr/ 에서 최신 월간 PDF 목록을 불러와 새 버전으로 게시할까요?');">
+                            <button type="submit" class="btn btn-sm btn-outline-primary">
+                                <i class="fas fa-sync-alt"></i> 라이온지 최신호 동기화
+                            </button>
+                        </form>
+                        {% endif %}
+                        <form action="/yk55encyclopedia/docs/{{ doc.docNo }}/delete" method="post" onsubmit="return confirm('이 항목을 삭제하시겠습니까?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">항목 삭제</button>
+                        </form>
+                    </div>
                     {% endif %}
                 </div>
 

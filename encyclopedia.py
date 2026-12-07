@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+from datetime import date
 import html
 from html.parser import HTMLParser
 import re
 from typing import Any
 from urllib.parse import quote
+import urllib.request
 
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -72,7 +76,7 @@ class _EncyclopediaHtmlSanitizer(HTMLParser):
         "strong", "b", "em", "i", "u", "span",
         "ul", "ol", "li", "blockquote",
         "table", "thead", "tbody", "tfoot", "tr", "th", "td",
-        "img",
+        "img", "a",
     }
     VOID_TAGS = {"br", "hr", "img"}
     SKIP_CONTENT_TAGS = {"script", "style", "iframe", "object", "embed", "noscript"}
@@ -91,6 +95,7 @@ class _EncyclopediaHtmlSanitizer(HTMLParser):
         if self._skip_depth > 0 or t not in self.ALLOWED_TAGS:
             return
         clean_attrs: list[str] = []
+        has_safe_href = False
         for k, v in attrs:
             key = k.lower()
             if key == "style" and v:
@@ -100,8 +105,16 @@ class _EncyclopediaHtmlSanitizer(HTMLParser):
             elif key == "src" and t == "img" and v:
                 if _is_safe_src(v):
                     clean_attrs.append(f'src="{html.escape(v.strip(), quote=True)}"')
+            elif key == "href" and t == "a" and v:
+                if _is_safe_src(v):
+                    has_safe_href = True
+                    clean_attrs.append(f'href="{html.escape(v.strip(), quote=True)}"')
+            elif key == "target" and t == "a" and v == "_blank":
+                clean_attrs.append('target="_blank"')
             elif key in self.ALLOWED_ATTRS and v is not None:
                 clean_attrs.append(f'{key}="{html.escape(v, quote=True)}"')
+        if t == "a" and has_safe_href:
+            clean_attrs.append('rel="noopener noreferrer"')
         attr_str = (" " + " ".join(clean_attrs)) if clean_attrs else ""
         self.parts.append(f"<{t}{attr_str}>")
 
@@ -350,6 +363,584 @@ def convert_korealions_lcif_intro_html(
             parts.append("</ul>")
         parts.append("</div>")
         parts.append("</dd>")
+
+    parts.append("</dl>")
+    parts.append("</div>")
+    return sanitize_encyclopedia_html("\n".join(parts))
+
+
+def _fetch_lionpress_page(path: str) -> str:
+    url = "http://www.lionpress.co.kr" + path
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    raw = urllib.request.urlopen(req, timeout=15).read()
+    for enc in ("cp949", "euc-kr", "utf-8"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("cp949", errors="replace")
+
+
+def fetch_lionpress_archive(max_pages: int = 10) -> tuple[str, list[tuple[str, str]], list[dict[str, Any]]]:
+    """Fetch Korean LION Magazine committee info and monthly PDF/E-BOOK archive from lionpress.co.kr."""
+    main_html = _fetch_lionpress_page("/main.php")
+    period_match = re.search(r"라이온지 한국어판위원회\s*<span>\(([^)]+)\)</span>", main_html)
+    period_label = _strip_tags_clean(period_match.group(1)) if period_match else "2026-2027"
+
+    committee_rows: list[tuple[str, str]] = []
+    comm_block = re.search(r'<div class="lion">.*?<tbody>(.*?)</tbody>', main_html, flags=re.IGNORECASE | re.DOTALL)
+    if comm_block:
+        for tr_m in re.finditer(r"<tr[^>]*>(.*?)</tr>", comm_block.group(1), flags=re.IGNORECASE | re.DOTALL):
+            row_html = tr_m.group(1)
+            th_m = re.search(r"<th[^>]*>(.*?)</th>", row_html, flags=re.IGNORECASE | re.DOTALL)
+            td_m = re.search(r"<td[^>]*>(.*?)</td>", row_html, flags=re.IGNORECASE | re.DOTALL)
+            if th_m and td_m:
+                role = _strip_tags_clean(th_m.group(1))
+                names_raw = re.sub(r"<br\s*/?>", "\n", td_m.group(1), flags=re.IGNORECASE)
+                names_raw = re.sub(r"<[^>]+>", "", names_raw)
+                names = ", ".join(line.strip() for line in html.unescape(names_raw).splitlines() if line.strip())
+                if role and names:
+                    committee_rows.append((role, names))
+
+    entries: list[dict[str, str]] = []
+    seen_idx: set[str] = set()
+    for page in range(1, max_pages + 1):
+        list_html = _fetch_lionpress_page(f"/05notice/notice.php?endcode=P001001&category=&page={page}")
+        rows = re.findall(
+            r"<TR[^>]*>\s*<TD[^>]*>(\d+)</TD>.*?ViewDisplay\((\d+),\d+\);\"\s*>\s*([^<]+)</a>.*?(\d{4}-\d{2}-\d{2})",
+            list_html,
+            flags=re.DOTALL,
+        )
+        found_pdf_on_page = False
+        for _, idx, title, pub_date in rows:
+            clean_t = _strip_tags_clean(title)
+            if ("pdf" in clean_t.lower() or "월호" in clean_t) and idx not in seen_idx:
+                seen_idx.add(idx)
+                entries.append({"idx": idx, "title": clean_t, "date": pub_date})
+                found_pdf_on_page = True
+        if not found_pdf_on_page and page > 1:
+            break
+
+    def _fetch_issue(entry: dict[str, str]) -> dict[str, Any]:
+        idx = entry["idx"]
+        view_html = _fetch_lionpress_page(
+            f"/05notice/notice_view.php?category=&endcode=P001001&rmode=view&board_idx={idx}&page=1"
+        )
+        pdf_m = re.search(r'href="(/data_file/MIRAE_BOARD/[^"]+\.pdf)"', view_html, flags=re.IGNORECASE)
+        ebook_m = re.search(r'href="(https?://[^"]*?/ebook/[^"]+)"', view_html, flags=re.IGNORECASE)
+        clean_title = re.sub(r"^\[PDF\]\s*", "", entry["title"], flags=re.IGNORECASE).strip()
+        clean_title = re.sub(r"(\d{4})년\s*(\d{1,2})월호", r"\1년 \2월호", clean_title)
+        ym = re.search(r"(\d{4})년\s*(\d{1,2})월호", clean_title)
+        year = int(ym.group(1)) if ym else 0
+        month = int(ym.group(2)) if ym else 0
+        pdf_path = re.sub(r"\s+", "", pdf_m.group(1)) if pdf_m else ""
+        ebook_url = re.sub(r"\s+", "", ebook_m.group(1)) if ebook_m else ""
+        return {
+            "idx": idx,
+            "title": clean_title,
+            "year": year,
+            "month": month,
+            "date": entry["date"],
+            "pdfUrl": f"http://www.lionpress.co.kr{pdf_path}" if pdf_path else "",
+            "ebookUrl": ebook_url,
+            "postUrl": f"http://www.lionpress.co.kr/05notice/notice_view.php?category=&endcode=P001001&rmode=view&board_idx={idx}&page=1",
+        }
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+        issues = list(executor.map(_fetch_issue, entries))
+
+    issues = [it for it in issues if it.get("pdfUrl") or it.get("ebookUrl")]
+    issues.sort(key=lambda x: (x["year"], x["month"], x["date"]), reverse=True)
+    return period_label, committee_rows, issues
+
+
+def build_lionpress_encyclopedia_html(
+    period_label: str,
+    committee_rows: list[tuple[str, str]],
+    issues: list[dict[str, Any]],
+) -> str:
+    """Build <div class='charter'><dl>...</dl></div> HTML for 공식어판 라이온지."""
+    parts: list[str] = ['<div class="charter">', "<dl>"]
+
+    # Section 1: 소개 및 한국어판위원회
+    parts.append(f"<dt>라이온지 소개 · 위원회 ({html.escape(period_label)})</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">국제라이온스협회 공식어판 라이온지</h3>')
+    parts.append(
+        "<p>라이온지(LION Magazine Korean Edition)는 국제라이온스협회 공식 기관지 한국어판으로, "
+        "매월 국제협회 및 한국 라이온스의 주요 소식과 봉사활동을 E-BOOK 및 PDF 형태로 발행하고 있습니다.</p>"
+    )
+    parts.append(
+        '<p>공식 홈페이지: <a href="http://www.lionpress.co.kr/" target="_blank">http://www.lionpress.co.kr/</a>'
+        ' · <a href="http://www.lionpress.co.kr/04news/ebook.php" target="_blank">E-BOOK 지난 호 보기</a></p>'
+    )
+    parts.append("</div>")
+
+    if committee_rows:
+        parts.append('<div class="charter-article">')
+        parts.append(f'<h3 class="article-title">라이온지 한국어판위원회 ({html.escape(period_label)})</h3>')
+        parts.append("<table>")
+        parts.append("<thead><tr><th>직책</th><th>성명</th></tr></thead>")
+        parts.append("<tbody>")
+        for role, names in committee_rows:
+            parts.append(
+                f"<tr><td><strong>{html.escape(role)}</strong></td>"
+                f"<td>{html.escape(names)}</td></tr>"
+            )
+        parts.append("</tbody>")
+        parts.append("</table>")
+        parts.append("</div>")
+    parts.append("</dd>")
+
+    # Group issues by year (2026, 2025, ..., 2020, 2018~2019)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for issue in issues:
+        yr = int(issue.get("year") or 0)
+        if yr >= 2020:
+            label = f"{yr}년 라이온지 (PDF)"
+        elif yr > 0:
+            label = "2018~2019년 라이온지 (PDF)"
+        else:
+            label = "기타 호수 (PDF)"
+        grouped.setdefault(label, []).append(issue)
+
+    for section_title, year_issues in grouped.items():
+        parts.append(f"<dt>{html.escape(section_title)}</dt>")
+        parts.append('<dd class="rich-body">')
+        parts.append('<div class="charter-article">')
+        parts.append(f'<h3 class="article-title">{html.escape(section_title)} ({len(year_issues)}건)</h3>')
+        parts.append("<table>")
+        parts.append("<thead><tr><th>호수</th><th>발행일</th><th>PDF</th><th>E-BOOK</th></tr></thead>")
+        parts.append("<tbody>")
+        for it in year_issues:
+            title_txt = html.escape(it.get("title") or "")
+            date_txt = html.escape(it.get("date") or "-")
+            pdf_url = it.get("pdfUrl") or ""
+            ebook_url = it.get("ebookUrl") or ""
+            pdf_cell = (
+                f'<a href="{html.escape(pdf_url, quote=True)}" target="_blank">PDF 보기</a>'
+                if pdf_url
+                else "-"
+            )
+            ebook_cell = (
+                f'<a href="{html.escape(ebook_url, quote=True)}" target="_blank">E-BOOK</a>'
+                if ebook_url
+                else "-"
+            )
+            parts.append(
+                f"<tr><td><strong>{title_txt}</strong></td>"
+                f"<td>{date_txt}</td>"
+                f"<td>{pdf_cell}</td>"
+                f"<td>{ebook_cell}</td></tr>"
+            )
+        parts.append("</tbody>")
+        parts.append("</table>")
+        parts.append("</div>")
+        parts.append("</dd>")
+
+    parts.append("</dl>")
+    parts.append("</div>")
+    return sanitize_encyclopedia_html("\n".join(parts))
+
+
+def build_lionsclubs_website_encyclopedia_html() -> str:
+    """Build <div class='charter'><dl>...</dl></div> HTML for 라이온스 인터넷 홈페이지 (lionsclubs.org/ko)."""
+    main_menus = [
+        (
+            "소개",
+            "협회 역사 타임라인",
+            "1917년 멜빈 존스 창립 이후 국제라이온스협회의 주요 연혁과 발자취",
+            "https://www.lionsclubs.org/ko/discover-our-clubs/interactive-timeline",
+        ),
+        (
+            "소개",
+            "국제라이온스재단 (LCIF)",
+            "전 세계 인도주의 봉사사업 및 재해 구호를 지원하는 재단 안내",
+            "https://www.lionsclubs.org/ko/lcif",
+        ),
+        (
+            "참여",
+            "가까운 클럽 찾기",
+            "거주지·활동 지역 주변의 라이온스 클럽 검색",
+            "https://www.lionsclubs.org/ko/start-our-approach/club-locator",
+        ),
+        (
+            "참여",
+            "회원 가입 신청 안내",
+            "라이온스 클럽 가입 절차 및 온라인 가입 문의 양식",
+            "https://www.lionsclubs.org/ko/join/membership-form",
+        ),
+        (
+            "참여",
+            "재단 기부하기",
+            "LCIF 온라인 기부 및 인도주의 기금 참여",
+            "https://www.lionsclubs.org/ko/donate",
+        ),
+        (
+            "참여",
+            "표창 프로그램",
+            "멜빈 존스 펠로우(MJF/PMJF), 유산 소사이어티 등 기부 표창 안내",
+            "https://www.lionsclubs.org/ko/give-how-to-give/recognition-programs",
+        ),
+        (
+            "봉사",
+            "LCIF 교부금 유형 안내",
+            "긴급자금(재해 구호), 지정교부금, 우리지역 임팩트 교부금 안내",
+            "https://www.lionsclubs.org/ko/start-our-approach/grant-types",
+        ),
+        (
+            "봉사",
+            "교부금 툴킷",
+            "교부금 신청서 양식 및 신청 절차 안내 자료",
+            "https://www.lionsclubs.org/ko/grantstoolkit",
+        ),
+        (
+            "봉사",
+            "봉사활동 보고 안내",
+            "클럽 및 지구의 봉사활동 실적 보고 가이드",
+            "https://www.lionsclubs.org/ko/service-reporting",
+        ),
+        (
+            "소식",
+            "라이온지 (LION Magazine)",
+            "국제라이온스협회 공식 기관지 안내",
+            "https://www.lionsclubs.org/ko/footer/lion-magazine",
+        ),
+        (
+            "소식",
+            "보도자료 센터",
+            "국제협회 공식 뉴스 및 보도자료 확인",
+            "https://www.lionsclubs.org/ko/footer/lions-press-center",
+        ),
+    ]
+
+    member_resources = [
+        (
+            "라이온 포털 안내 및 교육",
+            "Lion Portal 계정 생성, 회원·임원 보고, 학습센터 이용 안내",
+            "https://www.lionsclubs.org/ko/resources-for-members/digital-products/portal-updates",
+        ),
+        (
+            "이사회 방침서",
+            "클럽 및 지구 운영 시 준수해야 할 국제이사회 공식 방침 (총 26장)",
+            "https://www.lionsclubs.org/ko/resources-for-members/resource-center/board-policy-manual",
+        ),
+        (
+            "클럽 회장·제1부회장 자료",
+            "클럽 임원 직무 수행 e-Book 및 GAT 클럽위원장 활용 자료",
+            "https://www.lionsclubs.org/ko/resources-for-members/resource-center/club-president-vice-president",
+        ),
+        (
+            "브랜드 지침 및 키트",
+            "라이온스 공식 로고, 엠블럼 사용 규정 및 홍보 디자인 키트",
+            "https://www.lionsclubs.org/ko/resources-for-members/brand-guidelines",
+        ),
+        (
+            "GAT 성공 사례 장려금",
+            "글로벌 액션 팀(GAT) 우수 사례 및 장려금 신청 정보",
+            "https://www.lionsclubs.org/ko/resources-for-members/resource-center/global-action-team/gat-success-story-funding",
+        ),
+        (
+            "개혁의 목소리 (New Voices)",
+            "다양성과 포용성 확대를 위한 New Voices 이니셔티브 안내",
+            "https://www.lionsclubs.org/ko/resources-for-members/resource-center/new-voices",
+        ),
+        (
+            "국제회장상 및 이니셔티브",
+            "국제회장 포상 프로그램 및 스페셜티 클럽 이니셔티브 안내",
+            "https://www.lionsclubs.org/ko/resources-for-members/presidential-awards-initiatives",
+        ),
+    ]
+
+    related_sites = [
+        (
+            "국제라이온스협회 한국어 홈페이지",
+            "국제본부 공식 한국어 사이트 (소개·참여·봉사·자료실·포털)",
+            "https://www.lionsclubs.org/ko",
+        ),
+        (
+            "라이온 포털 (Lion Portal)",
+            "회원 관리, 임원·봉사 실적 보고, 온라인 학습센터 통합 포털",
+            "https://portal.lionsclubs.org",
+        ),
+        (
+            "국제라이온스협회 한국연합회",
+            "한국 내 3개 복합지구(354·355·356) 및 21개 지구 사무처 공식 홈페이지",
+            "http://www.korealionsclubs.org/",
+        ),
+        (
+            "국제라이온스협회 355-A(부산)지구",
+            "355-A(부산)지구 총재 인사말, 지구 임원, 행사일정, 클럽 소식 안내",
+            "http://www.lc355a.or.kr/",
+        ),
+        (
+            "공식어판 라이온지 홈페이지",
+            "라이온지 한국어판 E-BOOK 및 월간 PDF 아카이브 제공",
+            "http://www.lionpress.co.kr/",
+        ),
+    ]
+
+    parts: list[str] = ['<div class="charter">', "<dl>"]
+
+    # Section 1: 국제협회 공식 한국어 홈페이지
+    parts.append("<dt>국제협회 공식 한국어 홈페이지</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">국제라이온스협회 (Lions Clubs International) 공식 홈페이지</h3>')
+    parts.append(
+        '<p><strong>공식 한국어 홈페이지:</strong> '
+        '<a href="https://www.lionsclubs.org/ko" target="_blank">https://www.lionsclubs.org/ko</a></p>'
+    )
+    parts.append(
+        "<p>1917년 6월 7일 멜빈 존스(Melvin Jones)가 설립하고 미국 일리노이주 오크브룩(Oak Brook)에 "
+        "국제본부를 둔 국제라이온스협회의 공식 한국어 웹사이트입니다. 공식 표어인 "
+        "<strong>“우리는 봉사한다(We Serve)”</strong> 아래 시력 보호, 당뇨병 예방, 기아 구호, 환경 보호, "
+        "소아암 지원, 재해 구호, 청소년(레오클럽), 인도주의 활동 등 협회의 주요 사업과 회원 포털, "
+        "각종 운영 자료를 한국어로 제공하고 있습니다.</p>"
+    )
+    parts.append("<table>")
+    parts.append("<thead><tr><th>구분</th><th>안내 내용</th></tr></thead>")
+    parts.append("<tbody>")
+    parts.append(
+        '<tr><td><strong>공식 홈페이지</strong></td>'
+        '<td><a href="https://www.lionsclubs.org/ko" target="_blank">https://www.lionsclubs.org/ko</a> '
+        '(영문: <a href="https://www.lionsclubs.org" target="_blank">https://www.lionsclubs.org</a>)</td></tr>'
+    )
+    parts.append(
+        "<tr><td><strong>국제본부 주소</strong></td>"
+        "<td>300 W. 22nd Street, Oak Brook, IL 60523-8842, USA</td></tr>"
+    )
+    parts.append(
+        "<tr><td><strong>대표 전화</strong></td>"
+        "<td>+1 (630) 571-5466</td></tr>"
+    )
+    parts.append(
+        "<tr><td><strong>회원·포털 지원</strong></td>"
+        "<td>lionssupport@lionsclubs.org / +1 (630) 468-6900 (온라인 학습 문의: elearning@lionsclubs.org)</td></tr>"
+    )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 2: 주요 메뉴 및 바로가기
+    parts.append("<dt>주요 메뉴 및 바로가기 (lionsclubs.org/ko)</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">한국어 홈페이지 주요 메뉴 안내</h3>')
+    parts.append("<table>")
+    parts.append("<thead><tr><th>구분</th><th>메뉴명</th><th>주요 내용</th><th>바로가기</th></tr></thead>")
+    parts.append("<tbody>")
+    for category, name, desc, url in main_menus:
+        parts.append(
+            f"<tr><td><strong>{html.escape(category)}</strong></td>"
+            f"<td>{html.escape(name)}</td>"
+            f"<td>{html.escape(desc)}</td>"
+            f'<td><a href="{html.escape(url, quote=True)}" target="_blank">열기</a></td></tr>'
+        )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 3: 라이온 포털 및 회원 자료실
+    parts.append("<dt>라이온 포털 (Lion Portal) 및 회원 자료실</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">라이온 포털 (Lion Portal)</h3>')
+    parts.append(
+        '<p><strong>포털 접속 주소:</strong> '
+        '<a href="https://portal.lionsclubs.org" target="_blank">https://portal.lionsclubs.org</a></p>'
+    )
+    parts.append(
+        "<p>기존의 MyLion, MyLCI, Insights 시스템을 하나로 통합한 국제라이온스협회 공식 디지털 포털입니다. "
+        "클럽 임원이 회원을 보고한 뒤 개인 고유 이메일로 계정을 생성해 로그인할 수 있습니다.</p>"
+    )
+    parts.append("<ul>")
+    parts.append("<li><strong>봉사활동 보고:</strong> 봉사사업명, 일자, 주력사업 분야, 수혜자 수, 참여 인원·시간, 모금·기부액 등록</li>")
+    parts.append("<li><strong>회원 및 클럽 관리:</strong> 클럽·지구 프로필 관리, 신입·퇴회 회원 명단, 클럽·레오클럽 임원 및 대의원 보고</li>")
+    parts.append("<li><strong>라이온스 학습센터(LLC):</strong> 포털 내 Learn 메뉴에서 직책별·주제별 온라인 교육 수강</li>")
+    parts.append("</ul>")
+    parts.append("</div>")
+
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">회원 자료실 주요 문서 및 가이드</h3>')
+    parts.append("<table>")
+    parts.append("<thead><tr><th>자료명</th><th>설명</th><th>바로가기</th></tr></thead>")
+    parts.append("<tbody>")
+    for name, desc, url in member_resources:
+        parts.append(
+            f"<tr><td><strong>{html.escape(name)}</strong></td>"
+            f"<td>{html.escape(desc)}</td>"
+            f'<td><a href="{html.escape(url, quote=True)}" target="_blank">열기</a></td></tr>'
+        )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 4: 관련 공식 사이트
+    parts.append("<dt>관련 공식 사이트 (한국연합회 · 355-A지구 · 라이온지)</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">함께 이용하는 라이온스 공식 사이트</h3>')
+    parts.append("<table>")
+    parts.append("<thead><tr><th>기관 / 사이트</th><th>안내</th><th>바로가기</th></tr></thead>")
+    parts.append("<tbody>")
+    for name, desc, url in related_sites:
+        parts.append(
+            f"<tr><td><strong>{html.escape(name)}</strong></td>"
+            f"<td>{html.escape(desc)}</td>"
+            f'<td><a href="{html.escape(url, quote=True)}" target="_blank">방문</a></td></tr>'
+        )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    parts.append("</dl>")
+    parts.append("</div>")
+    return sanitize_encyclopedia_html("\n".join(parts))
+
+
+def build_lions_day_un_encyclopedia_html() -> str:
+    """Build <div class='charter'><dl>...</dl></div> HTML for UN과 라이온스의 날."""
+    un_agencies = [
+        ("ECOSOC", "유엔 경제사회이사회", "1947년 이래 공식 자문 지위(Consultative Status) NGO로 활동"),
+        ("UNICEF", "유엔아동기금", "아동 보건·교육·영양 및 시력 보호 인도주의 사업 협력"),
+        ("WHO", "세계보건기구", "실명 예방(SightFirst), 당뇨병 및 공중보건 증진 협력"),
+        ("UNESCO", "유엔교육과학문화기구", "청소년 교육·문화 교류 및 평화 가치 확산 협력"),
+        ("UNEP", "유엔환경계획", "지속가능한 환경 보호 및 레오(Leo) 유엔 대표 협력"),
+        ("WFP", "세계식량계획", "기아 구호 및 취약계층 식량 지원 프로그램 협력"),
+        ("UNODC", "유엔마약범죄사무소", "청소년 약물 오남용 예방 및 라이온스 퀘스트 연계 협력"),
+    ]
+
+    recent_events = [
+        (
+            "제48회 (2026년)",
+            "2026년 3월 20일 (뉴욕 유엔 본부) / 2026년 4월 29일 (오스트리아 비엔나 국제 센터)",
+            "평화와 존엄성 수호 (Protecting Peace & Dignity)",
+            "전 세계 라이온·레오 회원과 유엔 외교관·국제 지도자들이 참여하여 유엔 기구와의 오랜 파트너십을 바탕으로 글로벌 과제 및 지역사회 봉사를 논의",
+        ),
+        (
+            "제46회 (2024년)",
+            "2024년 3월 1일 (뉴욕 유엔 본부)",
+            "세계 평화와 환경 관리 (World Peace and Environmental Stewardship)",
+            "정부·기업·비영리 부문 지도자들과 함께 유엔 지속가능발전목표(SDGs) 2030 어젠다 협력 및 WFP·UNEP 유엔 프로그램 레오대표직 소개",
+        ),
+    ]
+
+    parts: list[str] = ['<div class="charter">', "<dl>"]
+
+    # Section 1: UN과 라이온스의 날 개요
+    parts.append("<dt>UN과 라이온스의 날 (LDUN) 개요</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">UN과 라이온스의 날 (Lions Day with the United Nations)</h3>')
+    parts.append(
+        '<p><strong>공식 페이지:</strong> '
+        '<a href="https://www.lionsclubs.org/ko/start-our-approach/lions-advocacy/lions-day-united-nations" target="_blank">'
+        "https://www.lionsclubs.org/ko/start-our-approach/lions-advocacy/lions-day-united-nations</a>"
+        ' (단축 주소: <a href="https://www.lionsclubs.org/ldun" target="_blank">lionsclubs.org/ldun</a>)</p>'
+    )
+    parts.append(
+        "<p><strong>UN과 라이온스의 날(LDUN)</strong>은 1945년 유엔(UN) 설립 때부터 이어져 온 국제라이온스협회와 유엔의 "
+        "오랜 파트너십을 기념하고, 유엔의 지속가능발전목표(SDGs) 달성과 인류가 직면한 글로벌 과제에 대한 "
+        "공동 해결 방안을 모색하기 위해 매년 열리는 국제 옹호(Advocacy) 행사입니다.</p>"
+    )
+    parts.append(
+        "<p>매년 2~4월경 미국 뉴욕 유엔 본부를 중심으로 개최되며, 해에 따라 오스트리아 비엔나, 스위스 제네바, "
+        "케냐 나이로비 등 주요 유엔 사무국 거점에서도 병행 개최됩니다. 행사에는 전 세계 라이온·레오(청년 회원), "
+        "유엔 외교관, 각국 정부 및 국제기구 인사들이 함께 참석합니다.</p>"
+    )
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 2: 1945년 유엔헌장과 협력 역사
+    parts.append("<dt>1945년 유엔헌장과 협력 역사</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">유엔 창설 초기부터 이어진 동반자 관계</h3>')
+    parts.append(
+        "<p>국제라이온스협회와 유엔의 인연은 제2차 세계대전 직후인 <strong>1945년 미국 샌프란시스코에서 열린 "
+        "유엔헌장회의</strong>에서 시작되었습니다. 당시 국제라이온스협회 창설자 <strong>멜빈 존스(Melvin Jones)</strong>와 "
+        "전 국제회장 <strong>프레드 W. 스미스(Fred W. Smith)</strong>, <strong>D. A. 스킨(D. A. Skeen)</strong> 등 "
+        "라이온스 지도자들은 유엔 비정부기구(NGO) 헌장 부문 초안을 작성하고 개발하는 데 핵심적인 자문 역할을 수행했습니다.</p>"
+    )
+    parts.append(
+        "<p>이후 국제라이온스협회는 <strong>1947년부터 유엔 경제사회이사회(ECOSOC)의 공식 자문 지위 NGO</strong>로 활동하며, "
+        "유엔 산하 주요 전문기구들과 긴밀한 협력 및 제휴 관계를 유지하고 있습니다.</p>"
+    )
+    parts.append("<table>")
+    parts.append("<thead><tr><th>유엔 기구</th><th>기관명</th><th>주요 협력 분야</th></tr></thead>")
+    parts.append("<tbody>")
+    for code, name, role in un_agencies:
+        parts.append(
+            f"<tr><td><strong>{html.escape(code)}</strong></td>"
+            f"<td>{html.escape(name)}</td>"
+            f"<td>{html.escape(role)}</td></tr>"
+        )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 3: 주요 프로그램 및 평화포스터 시상
+    parts.append("<dt>주요 프로그램 및 국제 평화포스터 시상</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">LDUN 연례 주요 프로그램</h3>')
+    parts.append("<ul>")
+    parts.append(
+        "<li><strong>글로벌 현안 패널 토론 및 강연:</strong> 유엔 외교관·고위 관계자·인도주의 리더들이 참여해 "
+        "건강, 교육, 세계 평화, 기아 구호, 환경 보전, 유엔 지속가능발전목표(SDGs)와 연계한 지역사회 봉사 방안을 논의합니다.</li>"
+    )
+    parts.append(
+        "<li><strong>국제 평화포스터·평화 에세이 경연대회 시상:</strong> 전 세계 청소년들이 참여하는 "
+        "국제라이온스 평화포스터 및 평화 에세이 경연대회의 대상 수상자를 발표하고 공식 시상식을 진행합니다.</li>"
+    )
+    parts.append(
+        "<li><strong>유엔 프로그램 라이온·레오 대표 교류:</strong> 유엔에 임명된 라이온스 및 레오 대표들이 "
+        "WFP·UNEP 등 유엔 기구 임원들과 교류하며 글로벌 옹호활동과 봉사 네트워크를 확대합니다.</li>"
+    )
+    parts.append("</ul>")
+    parts.append("</div>")
+
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">국제이사회 방침서 및 옹호활동(Advocacy)</h3>')
+    parts.append(
+        "<p>국제라이온스협회 국제이사회 방침서 제13장(국제 관계)에서는 모든 라이온이 유엔의 인도주의적 목적과 "
+        "유엔 기관의 활동을 이해하고 지지할 것을 명시하고 있으며, 매년 <strong>10월 24일 ‘유엔의 날’</strong> 기념과 "
+        "유엔 대표 임명, ‘UN과 라이온스의 날’ 프로그램 운영 규정을 두고 있습니다.</p>"
+    )
+    parts.append("</div>")
+    parts.append("</dd>")
+
+    # Section 4: 최근 주요 개최 현황
+    parts.append("<dt>최근 주요 개최 현황 (2024 · 2026)</dt>")
+    parts.append('<dd class="rich-body">')
+    parts.append('<div class="charter-article">')
+    parts.append('<h3 class="article-title">최근 UN과 라이온스의 날 개최 기록</h3>')
+    parts.append("<table>")
+    parts.append("<thead><tr><th>회차 / 연도</th><th>일정 및 장소</th><th>주제</th><th>주요 내용</th></tr></thead>")
+    parts.append("<tbody>")
+    for edition, when_where, theme, summary in recent_events:
+        parts.append(
+            f"<tr><td><strong>{html.escape(edition)}</strong></td>"
+            f"<td>{html.escape(when_where)}</td>"
+            f"<td>{html.escape(theme)}</td>"
+            f"<td>{html.escape(summary)}</td></tr>"
+        )
+    parts.append("</tbody>")
+    parts.append("</table>")
+    parts.append(
+        '<p><strong>자세히 보기:</strong> '
+        '<a href="https://www.lionsclubs.org/ko/start-our-approach/lions-advocacy/lions-day-united-nations" target="_blank">'
+        "국제라이온스협회 UN과 라이온스의 날 공식 페이지 열기</a></p>"
+    )
+    parts.append("</div>")
+    parts.append("</dd>")
 
     parts.append("</dl>")
     parts.append("</div>")
@@ -974,3 +1565,42 @@ def register_encyclopedia_routes(app, templates, get_db, get_current_user, requi
         )
         await db.commit()
         return RedirectResponse(f"/yk55encyclopedia/docs/{doc_no}?deleted=1", status_code=303)
+
+    @app.post("/yk55encyclopedia/docs/{doc_no:int}/sync-lionpress")
+    async def yk55encyclopedia_sync_lionpress(
+        request: Request,
+        doc_no: int,
+        db: AsyncSession = Depends(get_db),
+        user_no: int = Depends(require_admin),
+    ):
+        try:
+            period_label, committee_rows, issues = await asyncio.to_thread(fetch_lionpress_archive, 10)
+            if not issues:
+                raise ValueError("라이온지 PDF 목록을 가져오지 못했습니다.")
+            content_html = build_lionpress_encyclopedia_html(period_label, committee_rows, issues)
+            latest = issues[0]
+            oldest = issues[-1]
+            today_str = date.today().isoformat()
+            saved_ver_no = await save_encyclopedia_version(
+                doc_no=doc_no,
+                save_mode="new_version",
+                version_label=f"{latest['title']} 기준 ({today_str})",
+                revision_date=latest.get("date") or today_str,
+                revision_history_text=(
+                    "출처: 공식어판 라이온지 홈페이지 (http://www.lionpress.co.kr/)\n"
+                    f"수록 범위: {oldest['title']} ~ {latest['title']} (총 {len(issues)}호)"
+                ),
+                revision_note=f"라이온지 월간 PDF 자동 동기화 ({len(issues)}호)",
+                content_html=content_html,
+                user_no=request.session.get("user_No"),
+                db=db,
+            )
+        except Exception as exc:
+            return RedirectResponse(
+                f"/yk55encyclopedia/docs/{doc_no}?error={quote(f'라이온지 동기화 실패: {exc}')}",
+                status_code=303,
+            )
+        return RedirectResponse(
+            f"/yk55encyclopedia/docs/{doc_no}?version_no={saved_ver_no}&saved=1",
+            status_code=303,
+        )
