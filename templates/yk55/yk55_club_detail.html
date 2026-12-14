@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    {% include '/common/commHeader.html' %}
+</head>
+<body id="page-top">
+<div id="wrapper">
+    {% include '/common/sidebar.html' %}
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            {% include '/common/topbar.html' %}
+            <div class="container-fluid">
+                {% set club = bundle.club %}
+                <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                    <div>
+                        <a href="/yk55clubs" class="small text-secondary">&larr; 지구클럽현황 목록으로</a>
+                        <h1 class="h3 mb-0 text-gray-800">
+                            <span class="badge badge-primary mr-2">No. {{ club.clubCno if club.clubCno > 0 else club.clubNo }}</span>
+                            {{ club.clubName }}
+                            {% if club.clubNameEng %}
+                            <small class="text-muted h6 ml-1">{{ club.clubNameEng }}</small>
+                            {% endif %}
+                        </h1>
+                    </div>
+                    <div class="mt-2 mt-sm-0">
+                        <span class="badge badge-warning text-dark px-3 py-2">활동회원 {{ club.memberCount }}명</span>
+                        <span class="badge badge-info px-3 py-2 ml-1">주요연혁 {{ histories|length }}건</span>
+                        <span class="badge badge-secondary px-3 py-2 ml-1">봉사 {{ bundle.services|length }}건</span>
+                    </div>
+                </div>
+
+                {% if request.query_params.get('saved') == 'info' %}
+                <div class="alert alert-success">클럽 기본 정보가 저장되었습니다.</div>
+                {% elif request.query_params.get('saved') == 'staff' %}
+                <div class="alert alert-success">클럽 집행부 정보가 저장되었습니다.</div>
+                {% elif request.query_params.get('saved') == 'history' %}
+                <div class="alert alert-success">클럽 주요 연혁이 저장되었습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('deleted') == '1' %}
+                <div class="alert alert-warning">연혁 항목이 삭제되었습니다.</div>
+                {% endif %}
+                {% if request.query_params.get('error') %}
+                <div class="alert alert-danger">{{ request.query_params.get('error') }}</div>
+                {% endif %}
+
+                <!-- 1. 클럽 기본 정보 -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">1. 클럽 기본 정보</h6>
+                        {% if not can_edit %}
+                        <span class="badge badge-light border text-muted">읽기 전용</span>
+                        {% endif %}
+                    </div>
+                    <div class="card-body">
+                        <form action="/yk55clubs/{{ club.clubNo }}/info" method="post">
+                            <div class="form-row">
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">클럽명 *</label>
+                                    <input type="text" name="clubName" class="form-control form-control-sm" value="{{ club.clubName }}" required {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">영문명</label>
+                                    <input type="text" name="clubNameEng" class="form-control form-control-sm" value="{{ club.clubNameEng or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">한문명</label>
+                                    <input type="text" name="clubNameCn" class="form-control form-control-sm" value="{{ club.clubNameCn or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">차타번호</label>
+                                    <input type="number" name="clubCno" class="form-control form-control-sm" value="{{ club.clubCno }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">창립일</label>
+                                    <input type="date" name="clubEstdate" class="form-control form-control-sm" value="{{ club.clubEstdate or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label class="small font-weight-bold">주소</label>
+                                    <input type="text" name="clubAddr" class="form-control form-control-sm" value="{{ club.clubAddr or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">전화</label>
+                                    <input type="text" name="clubTel" class="form-control form-control-sm" value="{{ club.clubTel or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">팩스</label>
+                                    <input type="text" name="clubFax" class="form-control form-control-sm" value="{{ club.clubFax or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">이메일</label>
+                                    <input type="email" name="clubEmail" class="form-control form-control-sm" value="{{ club.clubEmail or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">스폰서 클럽</label>
+                                    <select name="sponsorClubNo" class="form-control form-control-sm" {% if not can_edit %}disabled{% endif %}>
+                                        <option value="">없음</option>
+                                        {% for sp in sponsor_options %}
+                                        <option value="{{ sp.clubNo }}" {% if club.sponsorClubNo == sp.clubNo %}selected{% endif %}>{{ sp.clubName }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-row align-items-end">
+                                <div class="form-group col-md-6 mb-0">
+                                    <label class="small font-weight-bold">홈페이지 / SNS</label>
+                                    <input type="text" name="clubSNS" class="form-control form-control-sm" value="{{ club.clubSNS or '' }}" {% if not can_edit %}readonly{% endif %}>
+                                </div>
+                                {% if can_edit %}
+                                <div class="form-group col-md-6 mb-0 text-right">
+                                    <button type="submit" class="btn btn-sm btn-primary px-4">기본 정보 저장</button>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 2. 55주년(2025-2026) 클럽 집행부 -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">2. 55주년(2025-2026) 클럽 집행부 등록·수정</h6>
+                        {% if bundle.executive55 %}
+                        <span class="badge {% if bundle.executive55.isExact55 %}badge-success{% else %}badge-info{% endif %}">
+                            앱 표시 기준: {{ bundle.executive55.periodTitle }}{% if not bundle.executive55.isExact55 %} (대체 표시){% endif %}
+                        </span>
+                        {% endif %}
+                    </div>
+                    <div class="card-body">
+                        <form action="/yk55clubs/{{ club.clubNo }}/staff" method="post">
+                            <input type="hidden" name="periodNo" value="55">
+                            <div class="form-group">
+                                <label class="small font-weight-bold">55회기 클럽 슬로건</label>
+                                <input type="text" name="slogan" class="form-control form-control-sm"
+                                       value="{{ staff55_ids.get('slogan') or '' }}"
+                                       placeholder="예: 열정과 봉사로 하나 되는 클럽"
+                                       {% if not can_edit %}readonly{% endif %}>
+                            </div>
+                            <div class="form-row">
+                                {% set role_fields = [
+                                    ('chairmanNo', '회장'),
+                                    ('vice1stNo', '1부회장'),
+                                    ('vice2ndNo', '2부회장'),
+                                    ('vice3rdNo', '3부회장'),
+                                    ('secretaryNo', '총무'),
+                                    ('treasureNo', '재무'),
+                                    ('lionsteamerNo', 'L.T'),
+                                    ('tailtNo', 'T.T'),
+                                ] %}
+                                {% for field_name, field_label in role_fields %}
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">{{ field_label }}</label>
+                                    <select name="{{ field_name }}" class="form-control form-control-sm" {% if not can_edit %}disabled{% endif %}>
+                                        <option value="">미지정</option>
+                                        {% for mem in bundle.members %}
+                                        <option value="{{ mem.memberNo }}" {% if staff55_ids.get(field_name) == mem.memberNo %}selected{% endif %}>
+                                            {{ mem.memberName }}
+                                        </option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% if can_edit %}
+                            <div class="text-right">
+                                <button type="submit" class="btn btn-sm btn-primary px-4">55회기 집행부 저장</button>
+                            </div>
+                            {% endif %}
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 3. 클럽 주요 연혁 관리 (yk_club_history) -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">3. 클럽 주요 연혁 ({{ histories|length }}건)</h6>
+                    </div>
+                    <div class="card-body">
+                        {% if can_edit %}
+                        <form action="/yk55clubs/{{ club.clubNo }}/histories/add" method="post" class="p-3 bg-light rounded mb-4">
+                            <div class="form-row">
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">일자/연도</label>
+                                    <input type="text" name="historyDate" class="form-control form-control-sm" placeholder="예: 1971-04-15">
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">구분</label>
+                                    <select name="category" class="form-control form-control-sm">
+                                        {% for cat in history_categories %}
+                                        <option value="{{ cat }}">{{ cat }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label class="small font-weight-bold">회기 (선택)</label>
+                                    <select name="periodNo" class="form-control form-control-sm">
+                                        <option value="">선택 안함</option>
+                                        {% for p in periods %}
+                                        <option value="{{ p.periodNo }}">{{ p.periodTitle2 }} ({{ p.periodTitle }})</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-5">
+                                    <label class="small font-weight-bold">연혁 제목 *</label>
+                                    <input type="text" name="title" class="form-control form-control-sm" placeholder="예: 클럽 헌장 전수식 거행" required>
+                                </div>
+                                <div class="form-group col-md-1">
+                                    <label class="small font-weight-bold">정렬</label>
+                                    <input type="number" name="sortNo" class="form-control form-control-sm" value="{{ histories|length + 1 }}">
+                                </div>
+                            </div>
+                            <div class="form-row align-items-end">
+                                <div class="form-group col-md-10 mb-0">
+                                    <label class="small font-weight-bold">상세 내용 (선택)</label>
+                                    <textarea name="content" rows="2" class="form-control form-control-sm" placeholder="세부 연혁 내용을 입력하세요."></textarea>
+                                </div>
+                                <div class="form-group col-md-2 mb-0">
+                                    <button type="submit" class="btn btn-sm btn-success btn-block">연혁 추가</button>
+                                </div>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if histories %}
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm mb-0">
+                                <thead class="thead-light">
+                                <tr class="text-center">
+                                    <th style="width: 60px;">순서</th>
+                                    <th style="width: 110px;">일자/연도</th>
+                                    <th style="width: 100px;">구분</th>
+                                    <th>제목 및 내용</th>
+                                    <th style="width: 110px;">회기</th>
+                                    {% if can_edit %}<th style="width: 90px;">삭제</th>{% endif %}
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {% for h in histories %}
+                                <tr>
+                                    <td class="text-center align-middle">{{ h.sortNo if h.sortNo is defined else loop.index }}</td>
+                                    <td class="text-center align-middle small">{{ h.historyDate or '-' }}</td>
+                                    <td class="text-center align-middle"><span class="badge badge-light border">{{ h.category }}</span></td>
+                                    <td class="align-middle">
+                                        <div class="font-weight-bold">{{ h.title }}</div>
+                                        {% if h.content %}
+                                        <div class="small text-muted mt-1">{{ h.content }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center align-middle small">{{ h.periodTitle or '-' }}</td>
+                                    {% if can_edit %}
+                                    <td class="text-center align-middle">
+                                        <form action="/yk55clubs/{{ club.clubNo }}/histories/{{ h.historyNo }}/delete" method="post" onsubmit="return confirm('이 연혁을 삭제하시겠습니까?');">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0">삭제</button>
+                                        </form>
+                                    </td>
+                                    {% endif %}
+                                </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <p class="text-muted small mb-0">등록된 주요 연혁이 없습니다.</p>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- 4. 주요 지구임원 및 역대 회장단 요약 -->
+                <div class="row">
+                    <div class="col-lg-6 mb-4">
+                        <div class="card shadow h-100">
+                            <div class="card-header py-2">
+                                <h6 class="m-0 font-weight-bold text-primary">4. 주요 지구임원 ({{ bundle.districtOfficers|length }}건)</h6>
+                            </div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead class="thead-light">
+                                    <tr>
+                                        <th>회기</th>
+                                        <th>직책</th>
+                                        <th>성명</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {% for d in bundle.districtOfficers %}
+                                    <tr>
+                                        <td class="small">{{ d.periodTitle }}</td>
+                                        <td class="small font-weight-bold">{{ d.rankTitle }}</td>
+                                        <td class="small">{{ d.memberName }}</td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="3" class="text-center text-muted py-3 small">기록이 없습니다.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6 mb-4">
+                        <div class="card shadow h-100">
+                            <div class="card-header py-2">
+                                <h6 class="m-0 font-weight-bold text-primary">5. 역대 클럽 임원진 ({{ bundle.staffHistory|length }}개 회기)</h6>
+                            </div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead class="thead-light">
+                                    <tr>
+                                        <th>회기</th>
+                                        <th>회장</th>
+                                        <th>총무</th>
+                                        <th>재무</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {% for s in bundle.staffHistory %}
+                                    <tr>
+                                        <td class="small">{{ s.periodTitle }}</td>
+                                        <td class="small font-weight-bold">{{ s.chairmanName or '-' }}</td>
+                                        <td class="small">{{ s.secretaryName or '-' }}</td>
+                                        <td class="small">{{ s.treasureName or '-' }}</td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="4" class="text-center text-muted py-3 small">기록이 없습니다.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 6. 활동 회원 및 봉사 현황 -->
+                <div class="row">
+                    <div class="col-lg-6 mb-4">
+                        <div class="card shadow h-100">
+                            <div class="card-header py-2">
+                                <h6 class="m-0 font-weight-bold text-primary">6. 활동 회원 명단 ({{ bundle.members|length }}명)</h6>
+                            </div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead class="thead-light">
+                                    <tr>
+                                        <th>성명</th>
+                                        <th>입회일</th>
+                                        <th>55회기 직책</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {% for m in bundle.members %}
+                                    <tr>
+                                        <td class="small font-weight-bold">{{ m.memberName }}</td>
+                                        <td class="small">{{ m.memberEntdate or '-' }}</td>
+                                        <td class="small">
+                                            {% if m.role55 %}
+                                            <span class="badge badge-warning text-dark">{{ m.role55 }}</span>
+                                            {% else %}-{% endif %}
+                                        </td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="3" class="text-center text-muted py-3 small">활동 회원이 없습니다.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6 mb-4">
+                        <div class="card shadow h-100">
+                            <div class="card-header py-2">
+                                <h6 class="m-0 font-weight-bold text-primary">7. 클럽 봉사 현황 ({{ bundle.services|length }}건)</h6>
+                            </div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead class="thead-light">
+                                    <tr>
+                                        <th>행사명</th>
+                                        <th>일시</th>
+                                        <th>봉사금</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {% for sv in bundle.services %}
+                                    <tr>
+                                        <td class="small font-weight-bold">{{ sv.eventTitle }}</td>
+                                        <td class="small">{{ sv.eventFrom or '-' }}</td>
+                                        <td class="small text-right">{{ sv.eventCost|currency }}원</td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="3" class="text-center text-muted py-3 small">등록된 봉사 실적이 없습니다.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        <footer class="sticky-footer bg-white">
+            <div class="container my-auto">
+                <div class="copyright text-center my-auto">
+                    <span>Copyright &copy; SOFTCORE 2026</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+{% include '/common/commonScript.html' %}
+</body>
+</html>

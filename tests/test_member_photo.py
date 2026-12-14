@@ -43,6 +43,16 @@ class MemberPhotoTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, base_path)
 
+    async def test_uses_latest_later_period_photo_before_default_when_older_missing(self):
+        later_path = "static/img/members/mphoto_101_h56.png"
+        with (
+            patch.object(main.os.path, "exists", side_effect=lambda path: path == later_path),
+            patch.object(main, "FileResponse", side_effect=lambda path: path),
+        ):
+            result = await main.get_member_photo(101, 55)
+
+        self.assertEqual(result, later_path)
+
     async def test_uses_global_default_when_member_photos_are_missing(self):
         with (
             patch.object(main.os.path, "exists", return_value=False),

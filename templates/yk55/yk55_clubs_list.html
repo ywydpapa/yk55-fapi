@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    {% include '/common/commHeader.html' %}
+</head>
+<body id="page-top">
+<div id="wrapper">
+    {% include '/common/sidebar.html' %}
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            {% include '/common/topbar.html' %}
+            <div class="container-fluid">
+                <div class="d-sm-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <h1 class="h3 mb-1 text-gray-800">제8장 355-A 지구 클럽현황 관리</h1>
+                        <p class="text-muted small mb-0">
+                            클럽별 기본 정보, 55주년 집행부, 활동 회원, 봉사 실적 및 주요 연혁을 확인하고 관리합니다.
+                        </p>
+                    </div>
+                    <div class="mt-2 mt-sm-0">
+                        <span class="badge badge-primary px-3 py-2">총 {{ clubs|length }}개 클럽</span>
+                        <span class="badge badge-warning text-dark px-3 py-2 ml-1">활동회원 {{ total_members|currency }}명</span>
+                    </div>
+                </div>
+
+                <div class="card shadow mb-4">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">지구 소속 클럽 목록</h6>
+                        {% if session.user_Role == 'CUSER' and session.user_Clubno %}
+                        <a href="/yk55clubs/{{ session.user_Clubno }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-edit"></i> 우리 클럽 현황 관리
+                        </a>
+                        {% endif %}
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-hover table-bordered mb-0" id="clubsDataTable" width="100%" cellspacing="0">
+                                <thead class="thead-light">
+                                <tr class="text-center">
+                                    <th style="width: 70px;">클럽번호</th>
+                                    <th>클럽명</th>
+                                    <th>영문명</th>
+                                    <th style="width: 110px;">창립일</th>
+                                    <th style="width: 90px;">활동회원</th>
+                                    <th style="width: 100px;">55대 집행부</th>
+                                    <th style="width: 80px;">봉사</th>
+                                    <th style="width: 80px;">연혁</th>
+                                    <th style="width: 115px;">관리</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {% for c in clubs %}
+                                <tr>
+                                    <td class="text-center align-middle font-weight-bold text-primary">{{ c.displayNumber }}</td>
+                                    <td class="align-middle">
+                                        <a href="/yk55clubs/{{ c.clubNo }}" class="font-weight-bold text-dark">
+                                            {{ c.clubName }}
+                                        </a>
+                                    </td>
+                                    <td class="align-middle small text-muted">{{ c.clubNameEng or '-' }}</td>
+                                    <td class="text-center align-middle small">{{ c.clubEstdate or '-' }}</td>
+                                    <td class="text-center align-middle">
+                                        <span class="badge badge-light border">{{ c.memberCount }}명</span>
+                                    </td>
+                                    <td class="text-center align-middle">
+                                        {% if c.has55Staff %}
+                                        <span class="badge badge-success">등록됨</span>
+                                        {% else %}
+                                        <span class="badge badge-secondary">미등록</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center align-middle small">{{ c.serviceCount }}건</td>
+                                    <td class="text-center align-middle small">{{ c.historyCount }}건</td>
+                                    <td class="text-center align-middle">
+                                        <a href="/yk55clubs/{{ c.clubNo }}" class="btn btn-sm btn-outline-primary">
+                                            상세·연혁
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="9" class="text-center py-4 text-muted">등록된 클럽이 없습니다.</td>
+                                </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="sticky-footer bg-white">
+            <div class="container my-auto">
+                <div class="copyright text-center my-auto">
+                    <span>Copyright &copy; SOFTCORE 2026</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+{% include '/common/commonScript.html' %}
+{% include '/common/adscripttable.html' %}
+<script>
+$(document).ready(function () {
+    $('#clubsDataTable').DataTable({
+        "pageLength": 25,
+        "order": [[0, "asc"]],
+        "language": {
+            "search": "검색:",
+            "lengthMenu": "_MENU_ 개씩 보기",
+            "info": "총 _TOTAL_개 중 _START_~_END_",
+            "paginate": {
+                "first": "처음",
+                "last": "마지막",
+                "next": "다음",
+                "previous": "이전"
+            }
+        }
+    });
+});
+</script>
+</body>
+</html>

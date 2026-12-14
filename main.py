@@ -2864,7 +2864,7 @@ async def yk55_district_officer_delete(
 register_honor_routes(app, templates, get_db, get_current_user, require_admin)
 register_charter_routes(app, templates, get_db, get_current_user, require_admin)
 register_encyclopedia_routes(app, templates, get_db, get_current_user, require_admin)
-register_club_routes(app, get_db)
+register_club_routes(app, get_db, templates=templates, get_current_user=get_current_user)
 
 
 @app.get("/privacy", response_class=HTMLResponse)
@@ -2891,6 +2891,15 @@ async def get_member_photo(memberno: int, periodno: int):
     base_path = f"static/img/members/mphoto_{memberno}.png"
     if os.path.exists(base_path):
         return FileResponse(base_path)
+
+    active_period = _clean_int(current_period) or 56
+    max_checked_period = max(periodno, active_period, 70)
+    for later_period in range(max_checked_period, periodno, -1):
+        later_versioned_path = (
+            f"static/img/members/mphoto_{memberno}_h{later_period}.png"
+        )
+        if os.path.exists(later_versioned_path):
+            return FileResponse(later_versioned_path)
 
     return FileResponse("static/img/defaultphoto.png")
 
