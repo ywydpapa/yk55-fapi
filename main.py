@@ -43,6 +43,7 @@ from honors import register_honor_routes
 from charters import register_charter_routes
 from encyclopedia import register_encyclopedia_routes
 from clubs import register_club_routes
+from news import register_news_routes
 
 CABINET_ROLE_TITLES = {
     "지구총재": "지구총재",
@@ -2865,6 +2866,7 @@ register_honor_routes(app, templates, get_db, get_current_user, require_admin)
 register_charter_routes(app, templates, get_db, get_current_user, require_admin)
 register_encyclopedia_routes(app, templates, get_db, get_current_user, require_admin)
 register_club_routes(app, get_db, templates=templates, get_current_user=get_current_user)
+register_news_routes(app, templates, get_db, get_current_user, require_admin)
 
 
 @app.get("/privacy", response_class=HTMLResponse)

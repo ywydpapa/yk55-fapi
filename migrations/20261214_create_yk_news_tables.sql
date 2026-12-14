@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS yk_news (
+    newsNo INT NOT NULL AUTO_INCREMENT COMMENT '최신뉴스 번호',
+    category VARCHAR(50) NOT NULL DEFAULT '지구소식' COMMENT '뉴스 분류',
+    title VARCHAR(255) NOT NULL COMMENT '뉴스 제목',
+    summary VARCHAR(500) DEFAULT NULL COMMENT '요약문',
+    contentHtml LONGTEXT NOT NULL COMMENT '본문 HTML',
+    thumbnailUrl VARCHAR(500) DEFAULT NULL COMMENT '대표 이미지 URL',
+    sourceName VARCHAR(120) DEFAULT NULL COMMENT '출처/작성부서',
+    sourceUrl VARCHAR(500) DEFAULT NULL COMMENT '관련 외부 링크',
+    publishedDate VARCHAR(20) NOT NULL COMMENT '게시일자(YYYY-MM-DD)',
+    isPinned TINYINT(1) NOT NULL DEFAULT 0 COMMENT '상단 고정 여부',
+    status ENUM('DRAFT', 'PUBLISHED') NOT NULL DEFAULT 'PUBLISHED' COMMENT '게시 상태',
+    viewCount INT NOT NULL DEFAULT 0 COMMENT '조회수',
+    createdBy INT DEFAULT NULL COMMENT '작성자 userNo',
+    regDate DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modDate DATETIME DEFAULT NULL,
+    attrib VARCHAR(10) NOT NULL DEFAULT '1000010000',
+    PRIMARY KEY (newsNo),
+    KEY idx_yk_news_list (attrib, status, isPinned, publishedDate, newsNo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

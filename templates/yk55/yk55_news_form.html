@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    {% include '/common/commHeader.html' %}
+    <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
+    <style>
+        #news-editor-container {
+            min-height: 320px;
+            background: #ffffff;
+        }
+        .thumb-preview-img {
+            max-height: 160px;
+            border-radius: 8px;
+            border: 1px solid #d1d5db;
+        }
+    </style>
+</head>
+<body id="page-top">
+<div id="wrapper">
+    {% include '/common/sidebar.html' %}
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            {% include '/common/topbar.html' %}
+            <div class="container-fluid">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <a href="/yk55news" class="small text-secondary">&larr; 최신뉴스 목록으로</a>
+                        <h1 class="h3 mb-0 text-gray-800">
+                            {% if edit_mode %}최신뉴스 수정{% else %}새 최신뉴스 작성{% endif %}
+                        </h1>
+                    </div>
+                </div>
+
+                {% if request.query_params.get('error') %}
+                <div class="alert alert-danger">{{ request.query_params.get('error') }}</div>
+                {% endif %}
+
+                <div class="card shadow mb-4">
+                    <div class="card-body">
+                        <form id="news-form" method="post" action="{{ form_action }}" enctype="multipart/form-data">
+                            <input type="hidden" name="thumbnailUrl" value="{{ news.thumbnailUrl or '' }}">
+
+                            <div class="form-row">
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">분류 <span class="text-danger">*</span></label>
+                                    <select name="category" class="form-control form-control-sm">
+                                        {% for cat in categories %}
+                                        <option value="{{ cat }}" {% if news.category == cat %}selected{% endif %}>{{ cat }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">게시일자 <span class="text-danger">*</span></label>
+                                    <input type="date" name="publishedDate" class="form-control form-control-sm"
+                                           value="{{ news.publishedDate }}" required>
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label class="small font-weight-bold">게시 상태</label>
+                                    <select name="status" class="form-control form-control-sm">
+                                        <option value="PUBLISHED" {% if news.status == 'PUBLISHED' %}selected{% endif %}>게시중 (앱 공개)</option>
+                                        <option value="DRAFT" {% if news.status == 'DRAFT' %}selected{% endif %}>임시저장 (비공개)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-3 d-flex align-items-end">
+                                    <div class="form-check mb-2">
+                                        <input class="form-check-input" type="checkbox" id="isPinnedCheck"
+                                               name="isPinned" value="1" {% if news.isPinned %}checked{% endif %}>
+                                        <label class="form-check-label small font-weight-bold" for="isPinnedCheck">
+                                            주요 뉴스 상단 고정
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="small font-weight-bold">제목 <span class="text-danger">*</span></label>
+                                <input type="text" name="title" class="form-control" maxlength="255"
+                                       value="{{ news.title }}" placeholder="뉴스 제목을 입력하세요" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="small font-weight-bold">요약문 (선택 · 미입력 시 본문 앞부분 자동 요약)</label>
+                                <input type="text" name="summary" class="form-control form-control-sm" maxlength="500"
+                                       value="{{ news.summary or '' }}" placeholder="목록 카드에 표시될 한두 줄 요약">
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label class="small font-weight-bold">출처 / 작성부서</label>
+                                    <input type="text" name="sourceName" class="form-control form-control-sm" maxlength="120"
+                                           value="{{ news.sourceName or '' }}" placeholder="예: 355-A지구 홍보분과">
+                                </div>
+                                <div class="form-group col-md-8">
+                                    <label class="small font-weight-bold">원문 / 관련 링크 URL (선택)</label>
+                                    <input type="url" name="sourceUrl" class="form-control form-control-sm" maxlength="500"
+                                           value="{{ news.sourceUrl or '' }}" placeholder="https://...">
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="small font-weight-bold">대표 이미지 (선택 · 미등록 시 본문 첫 이미지 자동 사용)</label>
+                                <input type="file" name="thumbnailFile" class="form-control-file"
+                                       accept="image/png,image/jpeg,image/gif,image/webp">
+                                {% if news.thumbnailUrl %}
+                                <div class="mt-2">
+                                    <img src="{{ news.thumbnailUrl }}" alt="현재 대표 이미지" class="thumb-preview-img">
+                                    {% if edit_mode %}
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="checkbox" id="removeThumbCheck" name="removeThumbnail" value="1">
+                                        <label class="form-check-label small text-danger" for="removeThumbCheck">현재 대표 이미지 제거</label>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                            </div>
+
+                            <div class="form-group">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <label class="small font-weight-bold mb-0">본문 내용 <span class="text-danger">*</span></label>
+                                    <div>
+                                        <button type="button" class="btn btn-sm btn-outline-primary" id="insert-news-image-btn">
+                                            본문 이미지 삽입
+                                        </button>
+                                        <input type="file" id="news-inline-image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                                    </div>
+                                </div>
+                                <div id="news-editor-container"></div>
+                                <textarea hidden id="news-content-html" name="contentHtml">{{ news.contentHtml or '' }}</textarea>
+                            </div>
+
+                            <div class="d-flex justify-content-between mt-4">
+                                <a href="/yk55news" class="btn btn-dark">목록으로</a>
+                                <button type="submit" class="btn btn-primary px-4">
+                                    {% if edit_mode %}수정 내용 저장{% else %}최신뉴스 저장{% endif %}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="sticky-footer bg-white">
+            <div class="container my-auto">
+                <div class="copyright text-center my-auto">
+                    <span>Copyright &copy; SOFTCORE 2026</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+</div>
+{% include '/common/commonScript.html' %}
+<script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+<script>
+    const initialNewsHtml = {{ (news.contentHtml or '') | tojson }};
+    const quill = new Quill('#news-editor-container', {
+        theme: 'snow',
+        modules: {
+            toolbar: [
+                [{ header: [1, 2, 3, false] }],
+                ['bold', 'italic', 'underline', 'strike'],
+                [{ color: [] }, { background: [] }],
+                [{ list: 'ordered' }, { list: 'bullet' }],
+                [{ align: [] }],
+                ['blockquote', 'link', 'clean']
+            ]
+        }
+    });
+    if (initialNewsHtml) {
+        quill.clipboard.dangerouslyPasteHTML(0, initialNewsHtml, 'silent');
+    }
+
+    const newsForm = document.getElementById('news-form');
+    const contentField = document.getElementById('news-content-html');
+    const inlineImageInput = document.getElementById('news-inline-image-input');
+
+    function syncNewsContent() {
+        contentField.value = quill.root.innerHTML;
+    }
+
+    document.getElementById('insert-news-image-btn').addEventListener('click', function () {
+        inlineImageInput.click();
+    });
+
+    inlineImageInput.addEventListener('change', async function () {
+        const image = inlineImageInput.files[0];
+        if (!image) return;
+        const range = quill.getSelection(true) || { index: quill.getLength(), length: 0 };
+        const formData = new FormData();
+        formData.append('image', image);
+        try {
+            const response = await fetch('/yk55news/images', { method: 'POST', body: formData });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.detail || '이미지 업로드에 실패했습니다.');
+            quill.insertEmbed(range.index, 'image', result.url, 'user');
+            quill.setSelection(range.index + 1, 0, 'silent');
+        } catch (err) {
+            alert(err.message || '이미지 업로드에 실패했습니다.');
+        } finally {
+            inlineImageInput.value = '';
+            syncNewsContent();
+        }
+    });
+
+    newsForm.addEventListener('submit', function (event) {
+        syncNewsContent();
+        const plain = quill.getText().trim();
+        const hasImg = quill.root.querySelector('img') !== null;
+        if (!plain && !hasImg) {
+            event.preventDefault();
+            alert('뉴스 본문을 입력해 주세요.');
+        }
+    });
+</script>
+</body>
+</html>
