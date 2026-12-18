@@ -1,7 +1,9 @@
 from fastapi import APIRouter, File, UploadFile, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
+import html
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 
 # 🌟 기존 funchub.py에서 작성하신 의존성 함수를 임포트합니다.
 from funchub import get_current_user
@@ -62,6 +64,14 @@ def get_safe_file_path(user_dir: Path, filename: str) -> Path:
     if not file_path.is_relative_to(user_dir.resolve()):
         raise HTTPException(status_code=403, detail="잘못된 접근입니다.")
     return file_path
+
+
+def get_safe_sub_dir(base_dir: Path, folder_name: str) -> Path:
+    base_resolved = base_dir.resolve()
+    target_dir = (base_dir / folder_name).resolve()
+    if target_dir == base_resolved or not target_dir.is_relative_to(base_resolved):
+        raise HTTPException(status_code=403, detail="잘못된 접근입니다.")
+    return target_dir
 
 
 def get_directory_size(directory: Path) -> int:
@@ -231,27 +241,29 @@ async def admin_dashboard(admin_no: int = Depends(get_current_admin)):
 
 @admin_router.get("/user/{target_folder}", response_class=HTMLResponse)
 async def admin_view_user_files(target_folder: str, admin_no: int = Depends(get_current_admin)):
-    user_dir = BASE_STORAGE_DIR / target_folder
+    user_dir = get_safe_sub_dir(BASE_STORAGE_DIR, target_folder)
 
     if not user_dir.exists() or not user_dir.is_dir():
         raise HTTPException(status_code=404, detail="해당 유저의 폴더가 없습니다.")
 
     files = [f.name for f in user_dir.iterdir() if f.is_file()]
+    safe_folder_label = html.escape(target_folder)
+    safe_folder_url = quote(target_folder, safe="")
 
     file_list_html = "".join([
         f"""<li style="margin-bottom: 10px; padding: 10px; border: 1px solid #eee; border-radius: 5px;">
-            📄 {f} 
-            <a href='/admin/webhard/download/{target_folder}/{f}' style="float: right; padding: 5px 10px; background: #007bff; color: white; text-decoration: none; border-radius: 4px; font-size: 12px;">다운로드</a>
+            📄 {html.escape(f)} 
+            <a href='/admin/webhard/download/{safe_folder_url}/{quote(f, safe="")}' style="float: right; padding: 5px 10px; background: #007bff; color: white; text-decoration: none; border-radius: 4px; font-size: 12px;">다운로드</a>
             <div style="clear: both;"></div>
         </li>""" for f in files
     ]) or "<li>제출된 파일이 없습니다.</li>"
 
     html_content = f"""
     <html>
-        <head><title>{target_folder} 제출 파일</title></head>
+        <head><title>{safe_folder_label} 제출 파일</title></head>
         <body style="font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 20px;">
             <a href="/admin/webhard" style="color: #6c757d; text-decoration: none;">← 목록으로 돌아가기</a>
-            <h2>📂 {target_folder}님이 제출한 파일</h2>
+            <h2>📂 {safe_folder_label}님이 제출한 파일</h2>
             <ul style="list-style-type: none; padding: 0;">{file_list_html}</ul>
         </body>
     </html>
@@ -261,7 +273,7 @@ async def admin_view_user_files(target_folder: str, admin_no: int = Depends(get_
 
 @admin_router.get("/download/{target_folder}/{filename}")
 async def admin_download_file(target_folder: str, filename: str, admin_no: int = Depends(get_current_admin)):
-    user_dir = BASE_STORAGE_DIR / target_folder
+    user_dir = get_safe_sub_dir(BASE_STORAGE_DIR, target_folder)
     safe_file_path = get_safe_file_path(user_dir, filename)
 
     if safe_file_path.exists() and safe_file_path.is_file():

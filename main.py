@@ -96,7 +96,8 @@ async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False
 
 app = FastAPI()
 
-app.add_middleware(SessionMiddleware, secret_key="supersecretkey")
+SESSION_SECRET = os.getenv("SESSION_SECRET") or secrets.token_urlsafe(32)
+app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # 모든 도메인 허용
@@ -269,6 +270,17 @@ async def require_admin(request: Request, user_no: int = Depends(get_current_use
     if request.session.get("user_Role") != "ADMIN":
         raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
     return user_no
+
+
+def _ensure_club_or_admin(request: Request, target_club_no: int | None) -> None:
+    role = str(request.session.get("user_Role") or "").upper()
+    if role == "ADMIN":
+        return
+    if role == "CUSER":
+        user_club = _clean_int(request.session.get("user_Clubno"))
+        if user_club and target_club_no and user_club == target_club_no:
+            return
+    raise HTTPException(status_code=403, detail="해당 클럽의 관리 권한이 없습니다.")
 
 # ==========================================
 # 1. 파일 업로드 라우터
@@ -997,7 +1009,7 @@ async def servhist_import_preview(
     periodno: int,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    user_no: int = Depends(get_current_user),
+    user_no: int = Depends(require_admin),
 ):
     if not await _servhist_import_period_exists(periodno, db):
         raise HTTPException(status_code=404, detail="회기 정보를 찾을 수 없습니다.")
@@ -1054,7 +1066,7 @@ async def servhist_import_confirm(
     periodno: int,
     rows_json: str = Form(...),
     db: AsyncSession = Depends(get_db),
-    user_no: int = Depends(get_current_user),
+    user_no: int = Depends(require_admin),
 ):
     try:
         submitted_rows = json.loads(rows_json)
@@ -1886,7 +1898,7 @@ async def memberreg(request: Request, db: AsyncSession = Depends(get_db), user_n
     return templates.TemplateResponse("master/memberreg.html", {"request": request, "clubs": await get_club(db), "session": dict(request.session)})
 
 @app.post("/member_insert", response_class=HTMLResponse)
-async def insertmember(request: Request, db: AsyncSession = Depends(get_db), user_no: int = Depends(get_current_user)):
+async def insertmember(request: Request, db: AsyncSession = Depends(get_db), user_no: int = Depends(require_admin)):
     form_data = await request.form()
     data = {"memberName": _clean_str(form_data.get("membername")), "memberNameEng": _clean_str(form_data.get("membernameeng")), "memberNameCn": _clean_str(form_data.get("membernamecn")), "memberBirth": _clean_str(form_data.get("memberbirth")), "memberEntdate": _clean_str(form_data.get("regdate")), "memberMF": _clean_str(form_data.get("membermf")), "memberSponser": _clean_int(form_data.get("memberspon")), "regNo": _clean_int(form_data.get("regno")), "clubNo": _clean_int(form_data.get("memberclub")), "memberStatus": _clean_str(form_data.get("memberstat"))}
     insert_fields = {k: v for k, v in data.items() if v is not None}
@@ -1898,6 +1910,7 @@ async def insertmember(request: Request, db: AsyncSession = Depends(get_db), use
 async def insertcmember(request: Request, db: AsyncSession = Depends(get_db), user_no: int = Depends(get_current_user)):
     form_data = await request.form()
     clubno = _clean_int(form_data.get("memberclub"))
+    _ensure_club_or_admin(request, clubno)
     data = {"memberName": _clean_str(form_data.get("membername")), "memberNameEng": _clean_str(form_data.get("membernameeng")), "memberNameCn": _clean_str(form_data.get("membernamecn")), "memberBirth": _clean_str(form_data.get("memberbirth")), "memberEntdate": _clean_str(form_data.get("regdate")), "memberMF": _clean_str(form_data.get("membermf")), "memberSponser": _clean_int(form_data.get("memberspon")), "regNo": _clean_int(form_data.get("regno")), "clubNo": clubno, "memberStatus": _clean_str(form_data.get("memberstat"))}
     insert_fields = {k: v for k, v in data.items() if v is not None}
     await db.execute(text(f"INSERT INTO yk_members ({', '.join(insert_fields.keys())}) VALUES ({', '.join([':'+k for k in insert_fields.keys()])})"), insert_fields)
@@ -1912,7 +1925,17 @@ async def cmemberreg(request: Request, db: AsyncSession = Depends(get_db), user_
 @app.post("/cmember_update/{memberno}", response_class=HTMLResponse)
 async def cupdatemember(request: Request, memberno: int, db: AsyncSession = Depends(get_db), user_no: int = Depends(get_current_user)):
     form_data = await request.form()
+    existing = (
+        await db.execute(
+            text("SELECT clubNo FROM yk_members WHERE memberNo = :memberNo"),
+            {"memberNo": memberno},
+        )
+    ).fetchone()
+    if existing is None:
+        raise HTTPException(status_code=404, detail="회원 정보를 찾을 수 없습니다.")
+    _ensure_club_or_admin(request, _clean_int(existing[0]))
     clubno = _clean_int(form_data.get("memberclub"))
+    _ensure_club_or_admin(request, clubno)
     data = {"memberName": _clean_str(form_data.get("membername")), "memberNameEng": _clean_str(form_data.get("membernameeng")), "memberNameCn": _clean_str(form_data.get("membernamecn")), "memberBirth": _clean_str(form_data.get("memberbirth")), "memberEntdate": _clean_str(form_data.get("regdate")), "memberMF": _clean_str(form_data.get("membermf")), "memberSponser": _clean_int(form_data.get("memberspon")), "regNo": _clean_str(form_data.get("regno")), "clubNo": clubno, "maskYN": _clean_str(form_data.get("membermask")), "memberStatus": _clean_str(form_data.get("memberstat")), "memberMemo": form_data.get("membermemo", '')}
     update_fields = {k: v for k, v in data.items() if v is not None}
     if update_fields:
@@ -1923,7 +1946,7 @@ async def cupdatemember(request: Request, memberno: int, db: AsyncSession = Depe
     return RedirectResponse(f"/club_memberlist/{clubno}", status_code=303)
 
 @app.post("/member_update/{memberno}", response_class=HTMLResponse)
-async def updatemember(request: Request, memberno: int, db: AsyncSession = Depends(get_db), user_no: int = Depends(get_current_user)):
+async def updatemember(request: Request, memberno: int, db: AsyncSession = Depends(get_db), user_no: int = Depends(require_admin)):
     form_data = await request.form()
     data = {
         "memberName": _clean_str(form_data.get("membername")),
@@ -2942,7 +2965,7 @@ async def useredit(request: Request,db: AsyncSession = Depends(get_db) ,user_no:
 async def update_dashdata(
         data: dict = Body(...),
         db: AsyncSession = Depends(get_db),
-        user_no: int = Depends(get_current_user)
+        user_no: int = Depends(require_admin)
 ):
     try:
         club_no = int(data.get("clubNo", 0))
@@ -3000,15 +3023,15 @@ async def update_dashdata(
 async def update_topdata(
         data: dict = Body(...),
         db: AsyncSession = Depends(get_db),
-        user_no: int = Depends(get_current_user)
+        user_no: int = Depends(require_admin)
 ):
     try:
         # 1. 기존 유효한 데이터 무효화 (기간 조건 없이 현재 유효한 모든 데이터를 무효화)
         update_sql = text("""
                           UPDATE yk_dashboarddata2
-                          SET attrib  = 'xxxupxxxup',
+                          SET attrib  = 'XXXUPXXXUP',
                               modDate = NOW()
-                          WHERE attrib != 'xxxupxxxup'
+                          WHERE attrib != 'XXXUPXXXUP'
                           """)
         await db.execute(update_sql)
 
@@ -3047,7 +3070,7 @@ async def update_topdata(
 async def save_servhist(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    user_no: int = Depends(get_current_user)  # 인증 세션 확인
+    user_no: int = Depends(require_admin)  # 관리자 권한 확인
 ):
     form_data = await request.form()
 
@@ -3117,7 +3140,7 @@ async def update_servhist(
     request: Request,
     servno: int,
     db: AsyncSession = Depends(get_db),
-    user_no: int = Depends(get_current_user)
+    user_no: int = Depends(require_admin)
 ):
     form_data = await request.form()
 
@@ -3164,7 +3187,7 @@ async def delete_servhist(
     request: Request,
     servno: int,
     db: AsyncSession = Depends(get_db),
-    user_no: int = Depends(get_current_user)
+    user_no: int = Depends(require_admin)
 ):
     form_data = await request.form()
     period_no = _clean_int(form_data.get("periodNo"))
