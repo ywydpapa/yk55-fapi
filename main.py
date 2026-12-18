@@ -2897,6 +2897,11 @@ async def privacy(request: Request):
     return templates.TemplateResponse("privacy/privacy.htm", {"request": request})
 
 
+@app.get("/child-safety", response_class=HTMLResponse)
+async def child_safety(request: Request):
+    return templates.TemplateResponse("privacy/child_safety.htm", {"request": request})
+
+
 # ---------------------------------------------------------
 # 1. [신규] 회원 사진 제공 라우터 (Fallback 로직 포함)
 # ---------------------------------------------------------
